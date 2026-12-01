@@ -146,8 +146,11 @@ class ArtifactCache:
             return path
         if self.remote and (remote_path := self.remote.get(key)):
             staging = self._staging()
-            shutil.copytree(remote_path, staging, dirs_exist_ok=True)
-            self.local.put(key, staging)
+            try:
+                shutil.copytree(remote_path, staging, dirs_exist_ok=True)
+                self.local.put(key, staging)
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
             return self.local.root / key
         log.info("building artifact %s", key)
         staging = self._staging()

@@ -68,10 +68,15 @@ class VerificationPolicy:
         return [ordered[i] for i in sorted(picks)]
 
     def is_independent(self, v: Verification, r: CellResult) -> bool:
-        """On the lite track a verify-lite rerun, otherwise a verifier of another organization."""
+        """On the lite track a verify-lite rerun, otherwise a verifier of another organization.
+
+        A verifier or organization left "unknown" (sbb reproduce of 2.0.0 and older defaulted to
+        it) is nobody's, so it never counts.
+        """
         if r.cell.track == "lite":
             return v.verifier == LITE_VERIFIER
-        return v.verifier_org != r.provenance.submitter_org
+        known = "unknown" not in (v.verifier, v.verifier_org)
+        return known and v.verifier_org != r.provenance.submitter_org
 
     def status(
         self, r: CellResult, checks: Sequence[Verification], seeds: Sequence[CellResult] = ()

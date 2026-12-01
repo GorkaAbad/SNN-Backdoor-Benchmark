@@ -11,6 +11,8 @@ on:
       - "replications/**"
       - "src/sbb/*/cards/**"
       - "src/sbb/site/**"
+      - "src/sbb/results/**" # the verification policy sets the statuses
+      - "benchmarks/**" # and the specs their tolerances
   workflow_dispatch:
 
 permissions:

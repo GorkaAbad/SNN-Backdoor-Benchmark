@@ -15,7 +15,8 @@ records under `verifications/`. Nobody sets one by hand.
 | at least one independent match | `reproduced` |
 | as many independent mismatches as matches, or more | `disputed` |
 
-A record is independent when its `verifier_org` differs from the result's `submitter_org`. On
+A record is independent when its `verifier_org` differs from the result's `submitter_org` and
+neither its verifier nor its organization is `unknown`. On
 the lite track, the `verify-lite` workflow on GitHub runners is the verifier. A record counts
 only while the result still has the numbers it checked, so a rerun under the same key needs a
 new check. A cell over its seeds is `disputed` if one seed is, and a full-track cell is

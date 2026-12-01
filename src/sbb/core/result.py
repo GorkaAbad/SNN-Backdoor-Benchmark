@@ -65,11 +65,15 @@ def _git(*args: str) -> str | None:
 
 
 def _commit() -> str:
-    """The checkout's commit, or without git the one the container image was built from."""
+    """The checkout's commit, or without git the one the container image was built from.
+
+    Dirty means a tracked file changed. Untracked files, such as the results and records the runs
+    themselves write, leave the code as it was.
+    """
     commit = _git("rev-parse", "HEAD")
     if commit is None:
         return os.environ.get("SBB_GIT_COMMIT") or "unknown"
-    return commit + ("+dirty" if _git("status", "--porcelain") else "")
+    return commit + ("+dirty" if _git("status", "--porcelain", "--untracked-files=no") else "")
 
 
 def _lockfile_sha256(module: Path = Path(__file__)) -> str:
