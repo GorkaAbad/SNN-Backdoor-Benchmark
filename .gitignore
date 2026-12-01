@@ -21,3 +21,6 @@ _site/
 
 # macOS folder metadata
 .DS_Store
+
+# Claude Code worktrees, each its own git checkout
+.claude/worktrees/

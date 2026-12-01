@@ -20,6 +20,7 @@ from sbb.runner.executors import executor_for
 from sbb.runner.planner import Planner
 from sbb.runner.site import SiteProfile
 from sbb.runner.spec import BenchmarkSpec
+from sbb.utils.errors import SbbError
 
 BENCHMARKS = Path(__file__).parents[2] / "benchmarks"
 SMOKE = BenchmarkSpec.load(BENCHMARKS / "smoke.yaml")
@@ -133,7 +134,13 @@ def _fake_sbatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     sbatch = bin_dir / "sbatch"
-    sbatch.write_text(f'#!/bin/sh\ncp "$2" "{tmp_path}/submitted.sbatch"\necho 4242\n')
+    sbatch.write_text(
+        "#!/bin/sh\n"
+        "for last; do :; done\n"  # the script comes after the options
+        f'cp "$last" "{tmp_path}/submitted.sbatch"\n'
+        f'echo "$@" >> "{tmp_path}/sbatch.log"\n'
+        f'echo $((4242 + $(wc -l < "{tmp_path}/sbatch.log") - 1))\n'
+    )
     sbatch.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     return tmp_path / "submitted.sbatch"
@@ -176,6 +183,30 @@ def test_slurm_executor_submits_one_array_job(
     written = [Cell.model_validate_json(p.read_text()) for p in sorted((job / "cells").iterdir())]
     assert sorted(c.key() for c in written) == sorted(c.key() for c in cells)
     assert SiteProfile.load(job / "site.yaml") == site
+
+
+def test_slurm_executor_splits_cells_over_arrays_slurm_accepts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    submitted = _fake_sbatch(tmp_path, monkeypatch)
+    monkeypatch.setattr("sbb.runner.executors.slurm.MAX_ARRAY", 3)  # Slurm's default is 1000
+    site = SiteProfile(name="cluster", scheduler="slurm", cache_dir=tmp_path / "cache")
+    assert executor_for(site).submit(Planner(SMOKE).cells(), tmp_path / "out") == ["4242", "4243"]
+    first, second = (tmp_path / "sbatch.log").read_text().splitlines()
+    assert "--dependency" not in first and "--dependency=afterany:4242" in second
+    assert "#SBATCH --array=0-0%1" in submitted.read_text()  # the 4th cell
+    (tmp_path / "bin" / "sbatch").write_text("#!/bin/sh\necho 'invalid partition' >&2\nexit 1\n")
+    with pytest.raises(SbbError, match="invalid partition"):
+        executor_for(site).submit(Planner(SMOKE).cells(), tmp_path / "out")
+
+
+def test_a_relative_cache_dir_is_made_absolute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Slurm tasks run in their job folder, where a relative path names another directory.
+    monkeypatch.chdir(tmp_path)
+    site = SiteProfile(name="cluster", scheduler="slurm", cache_dir=Path("sbb-cache"))
+    assert site.cache_dir == tmp_path / "sbb-cache"
 
 
 @pytest.mark.parametrize("device", ["cuda", "cpu"])

@@ -66,8 +66,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.build.outputs.digest }}
+        # Appended to the notes the maintainer wrote. A release this step creates starts from
+        # docs/releases/<version>.md, since Zenodo copies the notes when the release is created.
         run: |
-          notes="Container image: $IMAGE@$DIGEST (docker:// for Apptainer, see docs/sites.md)"
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            && gh release edit "$GITHUB_REF_NAME" --notes "$notes" \
-            || gh release create "$GITHUB_REF_NAME" --notes "$notes"
+          notes="$RUNNER_TEMP/notes.md"
+          if gh release view "$GITHUB_REF_NAME" --json body --jq .body > "$notes"; then
+            action=edit
+          else
+            action=create
+            draft="docs/releases/${GITHUB_REF_NAME#v}.md"
+            if [ -f "$draft" ]; then cp "$draft" "$notes"; else : > "$notes"; fi
+          fi
+          printf '\nContainer image: %s@%s (docker:// for Apptainer, see docs/sites.md)\n' \
+            "$IMAGE" "$DIGEST" >> "$notes"
+          gh release "$action" "$GITHUB_REF_NAME" --notes-file "$notes"
