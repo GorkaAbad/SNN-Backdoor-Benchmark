@@ -352,7 +352,9 @@ def carry_over(
     """Copy the SOURCE results whose cells SPEC plans again unchanged into SPEC's version.
 
     A cell is unchanged when only its benchmark version differs: same scenario, seed, track and
-    attack and defense versions. Failed results are not carried, and cells already in OUT stay.
+    attack and defense versions. A larger validity budget (delta_pp) also counts as unchanged
+    for ok and not applicable results (sbb.results.carry). Failed results are not carried, and
+    cells already in OUT stay.
     """
     sources = LocalResultStore(results).query(benchmark_version=source)
     old = {unversioned(r.cell): r for r in sources}
