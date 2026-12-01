@@ -28,7 +28,8 @@ class SiteProfile(BaseModel, extra="forbid"):
     @field_validator("cache_dir")
     @classmethod
     def _expand(cls, path: Path) -> Path:
-        return path.expanduser()
+        # Absolute, since Slurm tasks run in their job folder and apptainer binds the path.
+        return path.expanduser().absolute()
 
     @model_validator(mode="after")
     def _apptainer_runs_an_image_under_slurm(self) -> Self:

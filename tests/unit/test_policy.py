@@ -51,6 +51,7 @@ def test_full_results_need_an_independent_match() -> None:
     r = _result(ca=0.9, asr=0.95)
     assert POLICY.status(r, []) == Status.SELF_REPORTED
     assert POLICY.status(r, [_check(r, org="lab")]) == Status.SELF_REPORTED  # own organization
+    assert POLICY.status(r, [_check(r, org="unknown")]) == Status.SELF_REPORTED  # nobody's
     assert POLICY.status(r, [_check(r)]) == Status.REPRODUCED
     tie = [_check(r), _check(r, moved_pp=10.0)]
     assert POLICY.status(r, tie) == Status.DISPUTED  # as many mismatches as matches

@@ -35,8 +35,9 @@ uv run sbb run benchmarks/smoke.yaml --site sites/examples/local-cpu.yaml --out 
 
 ## On a Slurm cluster
 
-With `scheduler: slurm`, `sbb run` submits the pending cells as one job array and returns. Run the
-same command again when the jobs end: it finds the results and writes the table.
+With `scheduler: slurm`, `sbb run` submits the pending cells as job arrays of at most 1000 tasks,
+one after the other, and returns. Run the same command again when the jobs end: it finds the
+results and writes the table. Running it before they end submits the queued cells a second time.
 
 ```yaml
 name: my-cluster

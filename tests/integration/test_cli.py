@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 from sbb.cli import app
 from sbb.core.result import CellResult
 from sbb.results.replication import ReplicationRecord
+from sbb.results.store import LocalResultStore
 from sbb.runner.planner import Planner
 from sbb.runner.spec import BenchmarkSpec
 from tests.conftest import SCENARIO
@@ -150,8 +151,8 @@ def test_bundle_validate_and_reproduce_a_plugin(tmp_path: Path) -> None:
     original = next((out / "smoke-0.1.0").glob("*.json"))
     verifications = tmp_path / "verifications"
     args = ["reproduce", str(original), "--site", str(site), "--verifications", str(verifications)]
-    args += ["--benchmarks", str(SMOKE.parent)]
-    reproduced = CliRunner().invoke(app, [*args, "--verifier", "bob", "--verifier-org", "lab"])
+    args += ["--benchmarks", str(SMOKE.parent), "--verifier", "bob", "--verifier-org", "lab"]
+    reproduced = CliRunner().invoke(app, args)
     assert reproduced.exit_code == 0, reproduced.output
     (record,) = verifications.rglob("*.json")
     assert unstyle(reproduced.output).startswith("match")  # same seed, same CPU: exact
@@ -178,6 +179,7 @@ def test_bundle_validate_and_reproduce_a_plugin(tmp_path: Path) -> None:
     copy.write_text(json.dumps(shifted))
     by_spec = tmp_path / "by_spec"
     loose = ["reproduce", str(copy), "--site", str(site), "--verifications", str(by_spec)]
+    loose += ["--verifier", "bob", "--verifier-org", "lab"]
     judged = CliRunner().invoke(app, [*loose, "--benchmarks", str(SMOKE.parent)])
     assert judged.exit_code == 0 and unstyle(judged.output).startswith("mismatch")
 
@@ -208,3 +210,51 @@ def test_reproduce_judges_full_results_with_the_seed_tolerance(tmp_path: Path) -
     assert tolerance == {"ca": pytest.approx(2.0 * 1.63299, abs=1e-4)}  # max(2 pp, 2 x std)
     lite = _result(track="lite", ca=0.5)
     assert _default_tolerance(lite, tmp_path, SMOKE.parent) == {"ca": 1.0}
+
+
+def test_reproduce_writes_no_record_when_the_rerun_crashes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_policy import _result
+
+    original = _result(track="lite", ca=0.9)
+    path = tmp_path / f"{original.key}.json"
+    path.write_text(original.model_dump_json())
+    failed = {"outcome": "failed", "reason": "no dataset", "metrics": {}}
+    crashed = original.model_copy(update=failed)
+    monkeypatch.setattr("sbb.core.game.Game.run", lambda self, cell: crashed)
+    records = tmp_path / "verifications"
+    args = ["reproduce", str(path), "--site", str(_site(tmp_path)), "--tolerance-pp", "1"]
+    args += ["--verifications", str(records)]
+    who = {"SBB_SUBMITTER": "bob", "SBB_SUBMITTER_ORG": "lab"}
+    result = CliRunner().invoke(app, args, env=who)
+    assert result.exit_code == 1 and "no dataset" in unstyle(result.output)
+    assert not records.exists()  # a crash of the rerun would otherwise dispute the result
+    # A record must name its verifier, or the policy could not tell whose it is.
+    anonymous = CliRunner().invoke(app, args, env=dict.fromkeys(who))
+    assert anonymous.exit_code == 2 and not records.exists()
+
+
+def test_replicate_names_a_seed_that_did_not_end_ok(tmp_path: Path) -> None:
+    from tests.unit.test_policy import PROVENANCE
+
+    records, out = tmp_path / "replications", tmp_path / "results"
+    records.mkdir()
+    setting = SCENARIO.model_dump(mode="json")
+    record = {
+        "method": "static_patch",
+        "source": "test",
+        "seeds": [0],
+        "targets": [{"setting": setting, "reported": {"asr_all": 100.0}}],
+    }
+    (records / "static_patch.yaml").write_text(yaml.safe_dump(record))
+    (cell,) = ReplicationRecord.load(records / "static_patch.yaml").cells()
+    reason = "the attack costs 9 pp of clean accuracy"
+    stored = CellResult(
+        key=cell.key(), cell=cell, outcome="invalid_attack", reason=reason, provenance=PROVENANCE
+    )
+    LocalResultStore(out).save(stored)
+    args = ["replicate", "static_patch", "--records", str(records), "--out", str(out)]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 1 and reason in unstyle(result.output)
+    assert not (out / "replications").exists()

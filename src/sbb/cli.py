@@ -167,10 +167,11 @@ def replicate(
     cells = record.cells()
     if not _execute(cells, store, _site(site), out):
         return
-    if Planner.pending(cells, store):
-        console.print("[red]some cells failed, the record is not updated[/]")
-        raise typer.Exit(1)
-    filled = record.with_results([store.get(cell.key()) for cell in cells])
+    try:  # a seed that failed, or ended invalid_attack, names itself
+        filled = record.with_results([store.get(cell.key()) for cell in cells])
+    except SbbError as error:
+        console.print(f"[red]{error}, the record is not updated[/]")
+        raise typer.Exit(1) from None
     table = Table("setting", "metric", "paper %", "ours %")
     for target in filled.targets:
         assert target.ours is not None
@@ -270,16 +271,14 @@ def validate(paths: list[Path]) -> None:
 @app.command()
 def reproduce(
     result_json: Path,
+    verifier: Annotated[str, typer.Option(envvar="SBB_SUBMITTER", help="Your GitHub handle.")],
+    verifier_org: Annotated[
+        str, typer.Option(envvar="SBB_SUBMITTER_ORG", help="Your organization.")
+    ],
     site: Site = None,
     verifications: Annotated[Path, typer.Option(help="Root of the verification records.")] = Path(
         "verifications"
     ),
-    verifier: Annotated[
-        str, typer.Option(envvar="SBB_SUBMITTER", help="Your GitHub handle.")
-    ] = "unknown",
-    verifier_org: Annotated[
-        str, typer.Option(envvar="SBB_SUBMITTER_ORG", help="Your organization.")
-    ] = "unknown",
     tolerance_pp: Annotated[
         float | None, typer.Option(help="Allowed difference. Default: the track's.")
     ] = None,
@@ -287,7 +286,11 @@ def reproduce(
         Path, typer.Option(help="Benchmark specs, one of them of the result's version.")
     ] = Path("benchmarks"),
 ) -> None:
-    """Rerun the cell of RESULT_JSON on this site and write a Verification record."""
+    """Rerun the cell of RESULT_JSON on this site and write a Verification record.
+
+    A rerun that fails where the result did not writes no record and exits 1: a crash here, such
+    as a download error or no memory, says nothing about the result.
+    """
     original = CellResult.model_validate_json(result_json.read_text())
     # Before the rerun, which can be long. An explicit 0 asks for an exact match.
     tolerance: float | dict[str, float] = (
@@ -296,6 +299,9 @@ def reproduce(
         else tolerance_pp
     )
     rerun = _site(site).game("reproduce").run(original.cell)
+    if rerun.outcome == "failed" and original.outcome != "failed":
+        console.print(f"[red]the rerun failed, no record written[/]: {rerun.reason}")
+        raise typer.Exit(1)
     check = verify(original, rerun, verifier, verifier_org)
     path = check.path(verifications, original)
     path.parent.mkdir(parents=True, exist_ok=True)
