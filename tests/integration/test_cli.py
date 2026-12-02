@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from sbb.cli import app
 from sbb.core.result import CellResult
+from sbb.results.carry import unversioned
 from sbb.results.replication import ReplicationRecord
 from sbb.results.store import LocalResultStore
 from sbb.runner.planner import Planner
@@ -15,7 +16,8 @@ from sbb.runner.spec import BenchmarkSpec
 from tests.conftest import SCENARIO
 from tests.unit.test_site import _check
 
-SMOKE = Path(__file__).parents[2] / "benchmarks" / "smoke.yaml"
+ROOT = Path(__file__).parents[2]
+SMOKE = ROOT / "benchmarks" / "smoke.yaml"
 
 
 def _site(tmp_path: Path) -> Path:
@@ -61,6 +63,19 @@ def test_carry_over_copies_identical_cells_and_their_records(tmp_path: Path) -> 
     assert len(list((checks / "smoke-0.2.0").glob("*/*.json"))) == 1
     again = CliRunner().invoke(app, ["run", str(new_spec), "--site", str(site), "--out", str(out)])
     assert "4 cells, 0 pending" in unstyle(again.output)  # nothing left to run
+
+
+def test_benchmark_1_0_1_reruns_only_the_attacks_rejected_at_3_pp(tmp_path: Path) -> None:
+    spec, stored, out = ROOT / "benchmarks" / "v1.0.1.yaml", ROOT / "results", tmp_path / "results"
+    args = ["carry-over", str(spec), "--source", "1.0.0", "--results", str(stored)]
+    carried = CliRunner().invoke(app, [*args, "--out", str(out)])
+    assert carried.exit_code == 0, carried.output
+    assert "carried 1740 results" in unstyle(carried.output)  # 1695 ok, 45 not applicable
+    sources = LocalResultStore(stored).query(benchmark_version="1.0.0")
+    old = {unversioned(r.cell): r for r in sources}
+    pending = Planner.pending(Planner(BenchmarkSpec.load(spec)).cells(), LocalResultStore(out))
+    assert len(pending) == 105
+    assert {old[unversioned(cell)].outcome for cell in pending} == {"invalid_attack"}
 
 
 def test_run_cell_runs_one_cell_from_json(tmp_path: Path) -> None:

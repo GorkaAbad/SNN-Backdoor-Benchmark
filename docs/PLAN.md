@@ -1841,7 +1841,7 @@ The benchmark runs every attack and defense on a small fixed set of standard net
 | `sbb reproduce RESULT_JSON [--site]` | Rerun a cell and write a Verification record | v1 |
 | `sbb unverified [RESULTS] --track --verifier` | List the results no record of the verifier covers | v2 |
 | `sbb spot-check MANIFEST [--k]` | List the full-track results of a manifest a verifier reruns | v2 |
-| `sbb carry-over SPEC --source VERSION` | Copy the unchanged results of an earlier benchmark version | v2 |
+| `sbb carry-over SPEC --source VERSION` | Copy the unchanged results of an earlier benchmark version, and its ok and N/A results into a larger validity budget (`delta_pp`) | v2 |
 | `sbb zoo pull` and `sbb zoo push` | Sync zoo artifacts with the Hub | v1 |
 | `sbb site build --out DIR` | Build the leaderboard | v1 |
 
