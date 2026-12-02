@@ -63,6 +63,10 @@ def test_carry_over_copies_identical_cells_and_their_records(tmp_path: Path) -> 
     assert len(list((checks / "smoke-0.2.0").glob("*/*.json"))) == 1
     again = CliRunner().invoke(app, ["run", str(new_spec), "--site", str(site), "--out", str(out)])
     assert "4 cells, 0 pending" in unstyle(again.output)  # nothing left to run
+    # verify-lite reruns only the 3 unverified originals, whose records carry-over copies.
+    unverified = ["unverified", str(out), "--verifications", str(checks)]
+    listed = unstyle(CliRunner().invoke(app, unverified).output).split()
+    assert len(listed) == 3 and all("smoke-0.1.0" in path for path in listed)
 
     # A record of the original that lands after the carry follows it on the next carry-over.
     late = _check(original, "match", "another-verifier")
