@@ -4,7 +4,7 @@ Working name: `sbb` (placeholder, see section 16). Scope: versions v0 to v5. Las
 
 ## 0. How to use this document
 
-This document is the single source of truth for the project. It is written for the maintainers and for Claude Code.
+This document is the single source of truth for the project. It is written for the maintainers.
 
 - Build version by version (section 13). Do not start a version before the definition of done of the previous one passes.
 - The interfaces in section 6 are contracts. If one has to change, update this document first, in the same pull request.
@@ -587,7 +587,6 @@ flowchart TD
 
 ```
 sbb/                                  # repository root, name [DECIDE]
-├── CLAUDE.md                         # rules for Claude Code
 ├── README.md
 ├── LICENSE                           # [DECIDE]
 ├── pyproject.toml                    # single package, managed with uv
