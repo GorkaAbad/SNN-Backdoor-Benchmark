@@ -323,14 +323,18 @@ def unverified(
     """Print the result files of TRACK that no record of VERIFIER covers, one per line.
 
     The verify-lite workflow reruns them. A result rerun under the same key with other numbers
-    needs a new record.
+    needs a new record. A result carried over from another result in RESULTS is left out, since
+    sbb carry-over copies the records of its original to it.
     """
     paths = {
         p: CellResult.model_validate_json(p.read_text())
         for p in sorted(results.glob("*/*.json"))
         if p.parent.name != "manifests"
     }
-    chosen = [r for r in paths.values() if r.cell.track == track]
+    keys = {r.key for r in paths.values()}
+    chosen = [
+        r for r in paths.values() if r.cell.track == track and r.provenance.carried_from not in keys
+    ]
     pending = {r.key for r in _unverified(chosen, _verifications(verifications), verifier)}
     for path, r in paths.items():
         if r.key in pending:
