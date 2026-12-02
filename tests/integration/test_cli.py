@@ -64,6 +64,14 @@ def test_carry_over_copies_identical_cells_and_their_records(tmp_path: Path) -> 
     again = CliRunner().invoke(app, ["run", str(new_spec), "--site", str(site), "--out", str(out)])
     assert "4 cells, 0 pending" in unstyle(again.output)  # nothing left to run
 
+    # A record of the original that lands after the carry follows it on the next carry-over.
+    late = _check(original, "match", "another-verifier")
+    late.path(checks, original).write_text(late.model_dump_json())
+    synced = CliRunner().invoke(app, [*args, "--out", str(out), "--verifications", str(checks)])
+    assert synced.exit_code == 0, synced.output
+    assert "carried 0 results" in unstyle(synced.output)
+    assert len(list((checks / "smoke-0.2.0").glob("*/*.json"))) == 2
+
 
 def test_benchmark_1_0_1_reruns_only_the_attacks_rejected_at_3_pp(tmp_path: Path) -> None:
     spec, stored, out = ROOT / "benchmarks" / "v1.0.1.yaml", ROOT / "results", tmp_path / "results"

@@ -9,7 +9,6 @@ dist/
 
 # Private site profiles (cluster names, accounts, paths). Never pushed.
 sites/private/
-CLAUDE.local.md
 runs/
 .coverage
 
@@ -21,6 +20,3 @@ _site/
 
 # macOS folder metadata
 .DS_Store
-
-# Claude Code worktrees, each its own git checkout
-.claude/worktrees/

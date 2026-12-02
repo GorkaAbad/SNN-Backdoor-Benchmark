@@ -354,7 +354,8 @@ def carry_over(
     A cell is unchanged when only its benchmark version differs: same scenario, seed, track and
     attack and defense versions. A larger validity budget (delta_pp) also counts as unchanged
     for ok and not applicable results (sbb.results.carry). Failed results are not carried, and
-    cells already in OUT stay.
+    cells already in OUT stay. Running it again copies the records that reached the SOURCE
+    results since the first carry.
     """
     sources = LocalResultStore(results).query(benchmark_version=source)
     old = {unversioned(r.cell): r for r in sources}
@@ -365,12 +366,17 @@ def carry_over(
     store, carried = LocalResultStore(out), 0
     for cell in Planner(BenchmarkSpec.load(spec)).cells():
         original = old.get(unversioned(cell))
-        if original is None or store.get(cell.key()) is not None:
+        if original is None:
             continue
-        if (result := carry(original, cell)) is None:
-            continue
-        store.save(result)
-        carried += 1
+        result = store.get(cell.key())
+        if result is None:
+            result = carry(original, cell)
+            if result is None:
+                continue
+            store.save(result)
+            carried += 1
+        elif result.provenance.carried_from != original.key:
+            continue  # run in this version, so only its own records apply
         if verifications is not None:
             for check in records[original.key]:
                 moved = carry_check(check, result)
