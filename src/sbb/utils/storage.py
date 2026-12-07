@@ -58,7 +58,7 @@ class HubStore(ArtifactStore):
     Args:
         repo_id: The repository, for example "<hf-org>/sbb-zoo".
         revision: The commit or branch to read, and the branch to write.
-        prefix: The folder of the artifacts in the repository, the benchmark version in the zoo.
+        prefix: The folder of the artifacts in the repository, `artifacts` in the zoo.
         repo_type: "model" for the zoo.
     """
 

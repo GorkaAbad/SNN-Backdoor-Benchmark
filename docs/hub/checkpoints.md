@@ -19,8 +19,9 @@ The [leaderboard](https://gorkaabad.github.io/SNN-Backdoor-Benchmark/) shows the
 
 ## Layout
 
-Each artifact is a folder `<benchmark version>/<key>/`. The key is the hash of everything that
-determines the artifact, and each result in the benchmark repository names its artifacts by key:
+Each artifact is a folder `artifacts/<key>/`, one folder for every benchmark version. The key is
+the hash of everything that determines the artifact, so it names the same model in every version,
+and each result in the benchmark repository names its artifacts by key:
 
 ```json
 "artifacts": {"clean_model": "8098...", "model": "3174...", "defended_model": "c19d..."}
@@ -35,13 +36,15 @@ defense adds to the model). Detection defenses store their verdict as JSON. Ther
 ```bash
 git clone https://github.com/GorkaAbad/SNN-Backdoor-Benchmark && cd SNN-Backdoor-Benchmark
 uv sync
-uv run sbb zoo pull 0.9.0 --revision <commit>   # copies the models into the local cache
-uv run sbb reproduce results/0.9.0/<key>.json   # reruns a cell on the published models
+uv run sbb zoo pull 1.0.1 --revision <commit>   # copies the models into the local cache
+uv run sbb reproduce results/1.0.1/<key>.json   # reruns a cell on the published models
 ```
 
-Pin a commit with `--revision` to reproduce a result exactly. The `1.0.0/` folder holds 777 of
-the 1667 models of benchmark 1.0, since the others were lost before the upload. A rerun trains
-any model that is missing.
+Pin a commit with `--revision` to reproduce a result exactly. The zoo holds 880 of the 1754
+models of benchmark 1.0.1 (786 of 1667 for 1.0.0), since the others were lost before the upload.
+Most of the missing ones belong to the methods new in 1.0. A rerun trains any model that is
+missing. sbb 2.0.0 and older read the earlier layout, one folder per version: pull with
+`--revision 88680efe00d29af1f2be46d7e2c157fb80f8b237`.
 
 ## License
 

@@ -189,7 +189,17 @@ def replicate(
 zoo = typer.Typer(no_args_is_help=True, help="Share cached models through a Hugging Face Hub repo.")
 app.add_typer(zoo, name="zoo")
 ZOO = "sbb-zoo/checkpoints"
+ZOO_FOLDER = "artifacts"  # the zoo keeps the artifacts of every version as artifacts/<key>/
 Repo = Annotated[str, typer.Option(help="Hub repository of the zoo.")]
+
+
+def _artifact_keys(out: Path, version: str) -> list[str]:
+    """The keys of the stored artifacts that the results of version in out reference."""
+    results = LocalResultStore(out).query(benchmark_version=version)
+    # The poison_set key identifies the poison set, which is rebuilt in every cell, not stored.
+    return sorted(
+        {key for r in results for name, key in r.artifacts.items() if name != "poison_set"}
+    )
 
 
 @zoo.command("push")
@@ -199,15 +209,11 @@ def zoo_push(version: str, repo: Repo = ZOO, out: Out = Path("results"), site: S
     Needs a Hub token with write access (HF_TOKEN, or hf auth login).
     """
     local = LocalStore(_site(site).cache_dir / "artifacts")
-    results = LocalResultStore(out).query(benchmark_version=version)
-    # The poison_set key identifies the poison set, which is rebuilt in every cell, not stored.
-    keys = sorted(
-        {key for r in results for name, key in r.artifacts.items() if name != "poison_set"}
-    )
+    keys = _artifact_keys(out, version)
     found = {key: path for key in keys if (path := local.get(key))}
     if found:
-        HubStore(repo, prefix=version).put_many(found)
-    console.print(f"pushed {len(found)} of {len(keys)} artifacts to {repo} under {version}")
+        HubStore(repo, prefix=ZOO_FOLDER).put_many(found)
+    console.print(f"pushed {len(found)} of {len(keys)} artifacts of {version} to {repo}")
 
 
 @zoo.command("pull")
@@ -215,19 +221,24 @@ def zoo_pull(
     version: str,
     repo: Repo = ZOO,
     revision: Annotated[str, typer.Option(help="Commit or branch of the zoo.")] = "main",
+    out: Out = Path("results"),
     site: Site = None,
 ) -> None:
-    """Copy the artifacts of VERSION from the Hub into the local cache, which runs look up first."""
-    hub = HubStore(repo, revision, prefix=version)
+    """Copy the artifacts that the results of VERSION reference from the Hub into the local cache.
+
+    Runs look up the local cache first. Artifacts missing from the Hub are left out.
+    """
+    hub = HubStore(repo, revision, prefix=ZOO_FOLDER)
     cache = ArtifactCache(LocalStore(_site(site).cache_dir / "artifacts"), hub)
 
     def missing(directory: Path) -> None:
         raise SbbError("listed on the Hub but not downloadable")
 
-    keys = hub.keys()
-    for key in keys:
+    keys = _artifact_keys(out, version)
+    on_hub = set(hub.keys()).intersection(keys)
+    for key in sorted(on_hub):
         cache.get_or_build(key, missing)
-    console.print(f"{len(keys)} artifacts of {version} are in the local cache")
+    console.print(f"{len(on_hub)} of {len(keys)} artifacts of {version} are in the local cache")
 
 
 @app.command()
