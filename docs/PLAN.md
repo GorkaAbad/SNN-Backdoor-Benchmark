@@ -860,7 +860,7 @@ class ArtifactCache:
     def get_or_build(self, key: str, build: Callable[[Path], None]) -> Path: ...   # local, then remote, then build
 ```
 
-`HubStore(repo_id, revision, prefix, repo_type)` keeps artifacts as `<prefix>/<key>/` folders, with the benchmark version as the zoo's prefix. It reads the repository's file list once, `keys()` lists the artifacts under the prefix, and `put_many` uploads several artifacts in one commit. `sbb zoo push VERSION` uploads the cached artifacts that the results of VERSION reference (models as safetensors, verdicts as JSON) to the zoo, `sbb-zoo/checkpoints` unless `--repo` names another (5.2), and `sbb zoo pull VERSION [--revision ...]` copies them into the local cache, where every run looks first.
+`HubStore(repo_id, revision, prefix, repo_type)` keeps artifacts as `<prefix>/<key>/` folders. The zoo keeps the artifacts of every benchmark version in one folder, `artifacts/`, since a key names the same artifact in every version. It reads the repository's file list once, `keys()` lists the artifacts under the prefix, and `put_many` uploads several artifacts in one commit. `sbb zoo push VERSION` uploads the cached artifacts that the results of VERSION reference (models as safetensors, verdicts as JSON) to the zoo, `sbb-zoo/checkpoints` unless `--repo` names another (5.2), and `sbb zoo pull VERSION [--revision ...]` copies the ones the zoo holds into the local cache, where every run looks first.
 
 ### 6.5 Attacks (`sbb.core.plugins`, implementations in `sbb.attacks`)
 

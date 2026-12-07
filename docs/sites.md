@@ -93,8 +93,9 @@ apptainer exec --nv --bind /scratch/<user>/sbb-cache \
 
 The models behind the published results live on the Hugging Face Hub, in
 [sbb-zoo/checkpoints](https://huggingface.co/sbb-zoo/checkpoints), as
-`<version>/<key>/` folders named by the keys in each result's `artifacts`.
-`sbb zoo pull VERSION --revision <commit>` copies the models of a benchmark version into
-`cache_dir`, so a verifier reruns defense cells on exactly those models.
+`artifacts/<key>/` folders named by the keys in each result's `artifacts`. One folder holds every
+benchmark version, since a key names the same model in every version.
+`sbb zoo pull VERSION --revision <commit>` copies the models that the results of a benchmark
+version reference into `cache_dir`, so a verifier reruns defense cells on exactly those models.
 `sbb zoo push VERSION --repo <your repo>` uploads yours, with a Hugging Face token that can write to
 that repository (`HF_TOKEN`, `HF_TOKEN_PATH` or `hf auth login`).
