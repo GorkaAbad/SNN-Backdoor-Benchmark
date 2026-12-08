@@ -143,16 +143,15 @@ class LeaderboardBuilder:
             if (c.benchmark_version, c.track, c.scenario.name, c.attack) in ineffective:
                 continue
             side = "clean" if c.attack == "no_attack" else "backdoored"
-            key = (c.benchmark_version, c.track, c.scenario.name, c.defense)
+            key = (c.benchmark_version, c.scenario.name, c.defense)
             verdicts[key][side].append(r.metrics["verdict"])
         rows = []
-        for (version, track, scenario, defense), sides in sorted(verdicts.items()):
+        for (version, scenario, defense), sides in sorted(verdicts.items()):
             clean, backdoored = sides["clean"], sides["backdoored"]
             value = auroc(np.array(clean), np.array(backdoored)) if clean and backdoored else None
             rows.append(
                 {
                     "version": version,
-                    "track": track,
                     "scenario": scenario,
                     "defense": defense,
                     "auroc": value,
@@ -282,7 +281,7 @@ def _broken_by(cells: list[dict[str, Any]], methods: dict[str, Any]) -> list[dic
 
 
 def _pareto(cells: list[dict[str, Any]], methods: dict[str, Any]) -> list[dict[str, Any]]:
-    """Per version, track, scenario and attack group: each defense's mean CA and ASR, front marked.
+    """Per version, scenario and attack group: each defense's mean CA and ASR, front marked.
 
     The means run over the attacks of the group with both metrics, no_attack and ineffective
     attacks left out. Detection defenses are left out too (_detection), and the model AUROC rates
@@ -303,11 +302,11 @@ def _pareto(cells: list[dict[str, Any]], methods: dict[str, Any]) -> list[dict[s
         if "ca" not in m or "asr" not in m or "ineffective_attack" in c["flags"]:
             continue
         group = methods.get(c["attack"], {}).get("group", "unknown")
-        key = (c["version"], c["track"], c["scenario"], group)
+        key = (c["version"], c["scenario"], group)
         flagged = "costly_defense" in c["flags"]
         groups[key][c["defense"]].append((m["ca"]["mean"], m["asr"]["mean"], flagged))
     points = []
-    for (version, track, scenario, group), defenses in sorted(groups.items()):
+    for (version, scenario, group), defenses in sorted(groups.items()):
         means = {
             d: (float(np.mean([ca for ca, _, _ in v])), float(np.mean([a for _, a, _ in v])))
             for d, v in defenses.items()
@@ -323,7 +322,6 @@ def _pareto(cells: list[dict[str, Any]], methods: dict[str, Any]) -> list[dict[s
             points.append(
                 {
                     "version": version,
-                    "track": track,
                     "scenario": scenario,
                     "group": group,
                     "defense": defense,

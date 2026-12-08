@@ -47,6 +47,21 @@ def test_a_track_can_leave_out_methods_of_the_battery() -> None:
         BenchmarkSpec.model_validate(data)
 
 
+def test_a_track_can_run_slow_methods_as_full_cells() -> None:
+    # An attack too slow for a CPU runner keeps the lite scenario but runs and verifies as full.
+    spec = SMOKE.model_copy(deep=True)
+    spec.tracks["lite"].gpu_only = ["static_patch"]
+    assert {c.attack: c.track for c in Planner(spec).cells()} == {
+        "no_attack": "lite",
+        "static_patch": "full",
+    }
+    assert {c.attack for c in Planner(spec).cells(track="full")} == {"static_patch"}
+    data = SMOKE.model_dump()
+    data["tracks"]["lite"]["gpu_only"] = ["not_in_the_battery"]
+    with pytest.raises(ValueError, match="not_in_the_battery"):
+        BenchmarkSpec.model_validate(data)
+
+
 def test_a_scenario_belongs_to_one_track() -> None:
     # The site picks cells by version and scenario, without the track.
     data = SMOKE.model_dump()

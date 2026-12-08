@@ -44,7 +44,7 @@ Out of scope until v5: federated learning, ANN-to-SNN conversion, static-image d
 | Defender pool | Clean training samples reserved before the attack. The attacker cannot modify them. |
 | Zoo | Cached clean and backdoored models, published on Hugging Face. |
 | Benchmark spec | Versioned YAML with datasets, splits, scenarios, battery, seeds, tracks and tolerances. |
-| Track | `lite` (CPU, verified on GitHub runners) or `full` (GPU, verified by independent reproduction). |
+| Track | `lite` (CPU, verified on GitHub runners) or `full` (GPU, verified by independent reproduction). A track can name methods `gpu_only`: their cells keep the track's scenarios but are full-track cells (benchmark 1.0.2, `sneaky_dynamic` on N-MNIST). |
 | Site | A compute environment, described by a SiteProfile kept outside the repository. |
 | Status | `self-reported`, `reproduced`, `disputed`, `not-applicable` or `failed`. Computed, never set by hand. |
 
@@ -1142,6 +1142,8 @@ class Tolerance(BaseModel):
 class TrackSpec(BaseModel):
     scenarios: list[str]
     seeds: list[int]
+    exclude: list[str] = []            # methods of the battery the track leaves out
+    gpu_only: list[str] = []           # methods whose cells in these scenarios are full-track cells
 
 class BenchmarkSpec(BaseModel):
     benchmark: str = "sbb"
