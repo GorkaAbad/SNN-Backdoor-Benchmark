@@ -138,6 +138,15 @@ def test_model_auroc_ranks_backdoored_above_clean_models() -> None:
     assert by_defense[("synthetic_tiny", "fine_tuning")]["auroc"] is None  # no clean verdict
 
 
+def test_a_scenario_has_one_auroc_and_front_row_per_defense_whatever_the_track() -> None:
+    # A lite scenario can hold full cells (TrackSpec.gpu_only), and the page picks by scenario.
+    gpu = _result("static_patch", "no_defense", 2, track="full", ca=0.9, asr=1.0, verdict=0.9)
+    data = LeaderboardBuilder([*RESULTS, gpu], []).data()
+    auroc = [a for a in data["model_auroc"] if a["defense"] == "no_defense"]
+    assert [a["backdoored_models"] for a in auroc] == [3]
+    assert len([p for p in data["pareto"] if p["defense"] == "no_defense"]) == 1
+
+
 def test_build_writes_a_site_with_the_data(tmp_path: Path) -> None:
     records = [ReplicationRecord.load(p) for p in sorted(REPLICATIONS.glob("*.yaml"))]
     LeaderboardBuilder(RESULTS, records).build(tmp_path)

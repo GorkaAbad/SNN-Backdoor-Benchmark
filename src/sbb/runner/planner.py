@@ -30,8 +30,6 @@ class Planner:
         battery = self.spec.battery
         cells = []
         for track_name, track_spec in self.spec.tracks.items():
-            if track not in (None, track_name):
-                continue
             for scenario, a, d, seed in product(
                 track_spec.scenarios, battery.attacks, battery.defenses, track_spec.seeds
             ):
@@ -39,10 +37,14 @@ class Planner:
                     continue
                 if a in track_spec.exclude or d in track_spec.exclude:
                     continue
+                gpu = a in track_spec.gpu_only or d in track_spec.gpu_only
+                cell_track = "full" if gpu else track_name
+                if track not in (None, cell_track):
+                    continue
                 cells.append(
                     Cell(
                         benchmark_version=self.spec.version,
-                        track=track_name,
+                        track=cell_track,
                         scenario=self.spec.scenarios[scenario],
                         attack=a,
                         attack_version=ATTACKS.get(a).card.version,

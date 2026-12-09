@@ -1,0 +1,50 @@
+{
+  "result_key": "3dbc0f9daa8e5799bc85ddf8330b0009906308412833ccea8e6d7ec1c88b936f",
+  "verifier": "github-actions",
+  "verifier_org": "github-actions",
+  "provenance": {
+    "sbb_version": "2.0.0",
+    "git_commit": "7aded0482dc694f3358e83a665720b3f53810335",
+    "image_digest": null,
+    "lockfile_sha256": "1c19ca3cfec7a4cc74d2c75e5b965d9fa503c0d29882ef13cc24c9412cb1185d",
+    "python": "3.11.18",
+    "torch": "2.14.1+cu130",
+    "spikingjelly": "0.0.0.0.14",
+    "cuda": null,
+    "device": "AMD EPYC 7763 64-Core Processor",
+    "site": "local-cpu",
+    "executor": "reproduce",
+    "deterministic": true,
+    "submitter": "github-actions",
+    "submitter_org": "github-actions",
+    "started_at": "2026-11-26T09:06:11.439249Z",
+    "duration_s": 13239.078107471,
+    "carried_from": null
+  },
+  "checked": {
+    "asr": 0.04745011086474501,
+    "asr_all": 0.0428,
+    "auroc": 0.9984567405764967,
+    "ca": 0.9766,
+    "frr": 0.0077,
+    "ra": 0.0,
+    "spike_rate": 0.0358312961361015,
+    "spike_rate_triggered": 0.04573275807381776,
+    "synops": 832364.4694,
+    "tpr": 0.952549889135255
+  },
+  "outcome": "ok",
+  "metrics": {
+    "asr": 0.07339246119733925,
+    "asr_all": 0.0662,
+    "auroc": 0.9972609645232816,
+    "ca": 0.9765,
+    "frr": 0.0077,
+    "ra": 0.0,
+    "spike_rate": 0.03585797181372549,
+    "spike_rate_triggered": 0.04557452530276817,
+    "synops": 834079.982,
+    "tpr": 0.9266075388026608
+  },
+  "notes": null
+}
