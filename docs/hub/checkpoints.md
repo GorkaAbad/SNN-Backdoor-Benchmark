@@ -40,11 +40,9 @@ uv run sbb zoo pull 1.0.1 --revision <commit>   # copies the models into the loc
 uv run sbb reproduce results/1.0.1/<key>.json   # reruns a cell on the published models
 ```
 
-Pin a commit with `--revision` to reproduce a result exactly. The zoo holds 880 of the 1754
-models of benchmark 1.0.1 (786 of 1667 for 1.0.0), since the others were lost before the upload.
-Most of the missing ones belong to the methods new in 1.0. A rerun trains any model that is
-missing. sbb 2.0.0 and older read the earlier layout, one folder per version: pull with
-`--revision 88680efe00d29af1f2be46d7e2c157fb80f8b237`.
+Pin a commit with `--revision` to reproduce a result exactly. The zoo holds every model of
+benchmarks 1.0.0 (1667), 1.0.1 (1754) and 1.0.2 (1787). sbb 2.0.0 and older read the earlier layout, one folder per version: pull with
+`--revision 8f072be781104ff49256c727c61b35160a2b38d9`.
 
 ## License
 

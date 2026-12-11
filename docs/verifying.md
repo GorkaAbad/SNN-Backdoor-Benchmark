@@ -89,9 +89,8 @@ fails, the error says which files to fetch by hand and where to put them.
     sbb zoo pull <benchmark version> --site site.yaml
     ```
 
-    The zoo of benchmark 1.0 is partial: it holds 880 of the 1754 models of 1.0.1 (786 of
-    the 1667 of 1.0.0), and few of the methods new in 1.0. Its manifests pin no models, and a rerun trains any model that is
-    missing, so more spot checks need a GPU for longer.
+    The zoo holds every model of benchmarks 1.0.0 (1667), 1.0.1 (1754) and 1.0.2 (1787). The
+    manifests of 1.0 pin no models.
 
 2. Let the tool pick the cells. The choice is seeded by the bundle id, so anyone gets the same
    picks:
