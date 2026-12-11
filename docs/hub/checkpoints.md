@@ -42,7 +42,7 @@ uv run sbb reproduce results/1.0.1/<key>.json   # reruns a cell on the published
 
 Pin a commit with `--revision` to reproduce a result exactly. The zoo holds every model of
 benchmarks 1.0.0 (1667), 1.0.1 (1754) and 1.0.2 (1787). sbb 2.0.0 and older read the earlier layout, one folder per version: pull with
-`--revision 88680efe00d29af1f2be46d7e2c157fb80f8b237`.
+`--revision 8f072be781104ff49256c727c61b35160a2b38d9`.
 
 ## License
 
