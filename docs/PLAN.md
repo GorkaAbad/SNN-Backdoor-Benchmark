@@ -891,7 +891,10 @@ class Trigger(ABC):                        # trigger_domain raw_events
     def apply(self, sample: EventSample, rng: np.random.Generator) -> EventSample: ...
 
 class FrameTrigger(ABC):                   # trigger_domain frames
+    cache_fit: ClassVar[bool] = False                       # the Game fits it once per recipe
     def fit(self, view: AttackerView) -> None: ...          # optional, learned or data-dependent
+    def state(self) -> dict[str, Tensor]: ...               # what fit learned, if cache_fit
+    def load_state(self, state: dict[str, Tensor]) -> None: ...  # restore it, fit then does nothing
     def learned(self) -> nn.Module | None: ...              # a model attack's learned part
     @abstractmethod
     def apply(self, frames: torch.Tensor, rng: np.random.Generator) -> torch.Tensor: ...  # [T, P, H, W]
@@ -934,7 +937,7 @@ class StaticPatch(PoisoningAttack):
 
 `no_attack` is a `PoisoningAttack` that selects nothing and whose trigger is the identity. Its cells give the clean reference and the natural ASR.
 
-`Attack.trigger` is a `Trigger` or a `FrameTrigger`, as the card's `trigger_domain` says, and the Game builds the triggered test set from it. `PoisoningAttack.poison` selects the samples before it calls `trigger.fit`, so fitting a trigger does not change which samples are poisoned. It applies a raw-event trigger itself and attaches a frame trigger to the `PoisonSet`. A model attack's trigger must not change in `make_model`, which the contract test checks. The shared parts are:
+`Attack.trigger` is a `Trigger` or a `FrameTrigger`, as the card's `trigger_domain` says, and the Game builds the triggered test set from it. `PoisoningAttack.poison` selects the samples before it calls `trigger.fit`, so fitting a trigger does not change which samples are poisoned. A frame trigger whose fit is costly sets `cache_fit` (maintainer decision of 2026-12-15, for Narcissus, whose fit trains a whole surrogate). The Game then fits it once before `poison` and stores `state()` as the cell's `trigger` artifact, keyed by the data, the target, the defender pool, the attack and the recipe, but not the poison rate or the validity budget. Later cells, a control with no poisoned sample, and a verifier with the zoo restore it with `load_state`, after which `fit` does nothing, so they apply the trigger the victim learned on any hardware. Such a fit must not see the poison rate, nor draw from `view.rng`'s own stream (a child stream is fine), since a restored fit skips those draws: fitted or restored, the cell computes the same numbers. It applies a raw-event trigger itself and attaches a frame trigger to the `PoisonSet`. A model attack's trigger must not change in `make_model`, which the contract test checks. The shared parts are:
 
 - Raw-event triggers in `sbb.attacks.triggers`: `IdentityTrigger`, `PatchTrigger`.
 - Frame triggers in `sbb.attacks.frame_triggers`, ports of the official code: `FramePatchTrigger`, `MovingPatchTrigger` and `SmartPatchTrigger` (Sneaky Spikes), `FlashTrigger` (Flashy Backdoor). `SmartPatchTrigger.fit` picks its cell, polarity mode and random walk once from the train split, and the test inputs get the same trigger. The official code draws them again from the test set. The walk comes from a child of the view's generator, so like the official walk it depends on the seed and not on the poison rate.

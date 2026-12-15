@@ -284,10 +284,13 @@ class Game:
         """Data poisoning: the attack builds a poison set and the harness trains the victim."""
         cell, data = setting.cell, setting.data
         budget = cell.scenario.budget
+        keys = {}
+        if isinstance(attack.trigger, FrameTrigger) and attack.trigger.cache_fit:
+            keys["trigger"] = self._fitted(setting, attack, hparams, view)
         # ponytail: the PoisonSet is rebuilt in every cell and only its key is recorded, although
         # PLAN 4.8 rule 9 caches every stage, so no artifact exists under the poison_set key. On
         # N-MNIST that costs 30 to 40 s on 4 CPU cores per static_patch cell (6 000 samples).
-        # Caching it also needs the fitted trigger state, because a cached set skips poison().
+        # Only a costly trigger fit is cached (cache_fit, _fitted).
         poison = attack.poison(view, budget, data.defender_pool)
         if poison.frame_trigger is not None and attack.card.capabilities.trigger_domain != "frames":
             raise ThreatModelViolation(
@@ -315,7 +318,39 @@ class Game:
 
         model_key = artifact_key(poison_key=poison_key, **_recipe(cell))
         victim = self._model(model_key, cell.seed, train_victim)
-        return victim, poison, {"poison_set": poison_key, "model": model_key}
+        return victim, poison, {"poison_set": poison_key, **keys, "model": model_key}
+
+    def _fitted(
+        self,
+        setting: "_Setting",
+        attack: PoisoningAttack,
+        hparams: dict[str, Any],
+        view: AttackerView,
+    ) -> str:
+        """Fit the trigger of attack once, or restore the stored fit. Return its key.
+
+        The key covers what the fit sees: the data, the target, the defender pool, the attack and
+        the recipe, but not the poison rate or the validity budget. So a control with no poisoned
+        sample restores the very trigger the poisoned victims learned.
+        """
+        cell, trigger = setting.cell, attack.trigger
+        assert isinstance(trigger, FrameTrigger)
+        budget = cell.scenario.budget.model_copy(update={"poison_rate": 0.0, "delta_pp": 0.0})
+        key = artifact_key(
+            fitted_trigger=cell.attack,
+            attack_version=cell.attack_version,
+            hparams=hparams,
+            data=cell.scenario.data,
+            budget=budget,
+            **_recipe(cell),
+        )
+
+        def build(directory: Path) -> None:
+            trigger.fit(view)
+            save_file(trigger.state(), directory / "trigger.safetensors")
+
+        trigger.load_state(load_file(self.cache.get_or_build(key, build) / "trigger.safetensors"))
+        return key
 
     def _attacker_model(
         self,

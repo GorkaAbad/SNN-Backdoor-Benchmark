@@ -111,5 +111,5 @@ def test_narcissus_surrogate_does_not_depend_on_the_poison_count(datamodule: Dat
     _, view = _narcissus(datamodule)
     _, drawn = _narcissus(datamodule)
     drawn.rng.integers(10, size=7)  # what a selection of 7 samples draws first
-    pairs = zip(train_surrogate(view).parameters(), train_surrogate(drawn).parameters(), strict=True)
-    assert all(torch.equal(a, b) for a, b in pairs)
+    a, b = train_surrogate(view), train_surrogate(drawn)
+    assert all(torch.equal(x, y) for x, y in zip(a.parameters(), b.parameters(), strict=True))

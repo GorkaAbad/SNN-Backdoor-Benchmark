@@ -22,7 +22,7 @@ and every ported setting uses square frames.
 import functools
 import math
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 import torch
@@ -481,9 +481,15 @@ class NarcissusTrigger(FrameTrigger):
     batch_size: int
     magnify: float = 1.0
     noise: torch.Tensor | None = None
+    cache_fit: ClassVar[bool] = True  # a fit trains a whole surrogate
 
     def fit(self, view: AttackerView) -> None:
-        """Optimize the noise on the target-class samples of the clean train split."""
+        """Optimize the noise on the target-class samples of the clean train split.
+
+        Does nothing once the noise is there, restored by load_state.
+        """
+        if self.noise is not None:
+            return
         surrogate = train_surrogate(view).surrogate_eval()
         device = next(surrogate.parameters()).device
         noise = torch.zeros(view.scenario.T, *view.scenario.input_shape, device=device)
@@ -500,6 +506,16 @@ class NarcissusTrigger(FrameTrigger):
                 loss.backward()  # type: ignore[no-untyped-call]
                 optimizer.step()
         self.noise = noise.detach().clamp(-self.epsilon, self.epsilon).cpu()
+
+    def state(self) -> dict[str, torch.Tensor]:
+        """The fitted noise."""
+        if self.noise is None:
+            raise SbbError("fit the Narcissus trigger before storing it")
+        return {"noise": self.noise}
+
+    def load_state(self, state: dict[str, torch.Tensor]) -> None:
+        """Restore the fitted noise."""
+        self.noise = state["noise"]
 
     def apply(self, frames: torch.Tensor, rng: np.random.Generator) -> torch.Tensor:
         """Add the magnified noise."""
