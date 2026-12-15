@@ -1,7 +1,26 @@
-# Benchmark 1.1: benchmark 1.0 and a clean_label track (docs/PLAN.md 13.5, v3 task 4). The lite
-# and full tracks are those of 1.0, so their cells carry over (sbb carry-over). The clean_label
-# track runs SIG, the clean-label attack, against every defense on the three datasets, verified
-# like the full track. Narcissus is left out (docs/PLAN.md 13.5, v3 task 2).
+# Benchmark 1.1: benchmark 1.0.2 and a clean_label track (docs/PLAN.md 13.5, v3 task 4). The lite
+# and full tracks are those of 1.0.2, so sbb carry-over takes their results. The clean_label
+# track runs the two clean-label attacks, SIG and Narcissus, both ANN attacks ported to SNNs,
+# against every defense on the three datasets, verified like the full track. Its scenarios keep
+# the validity budget of 10 pp of the other scenarios. The SIG cells first ran at 3 pp and carry
+# over, except the 15 of CIFAR10-DVS seed 0, which 3 pp rejected and which run again. The 1.0.2
+# header follows.
+#
+# Benchmark 1.0.2: benchmark 1.0.1 with sneaky_dynamic on N-MNIST. Its cells there are full-track
+# cells (gpu_only): they run on a GPU and are verified like the full track, since one of its
+# victims trains for hours even on a GPU. Nothing else changes, so sbb carry-over takes the
+# results of 1.0.1 and only those 45 cells run. The 1.0.1 header follows.
+#
+# Benchmark 1.0.1: benchmark 1.0 with an attack validity budget of 10 pp instead of 3 pp in every
+# scenario. At 3 pp, 1.0 rejected 7 attack seeds whose victims lost 3.1 to 4.5 pp of clean
+# accuracy, and their 105 cells stopped before the defense. Nothing else changes, so sbb
+# carry-over takes the ok and N/A results of 1.0.0 and only those 105 cells run again. The 1.0
+# header follows.
+#
+# Benchmark 1.0, frozen with sbb 2.0.0 (docs/PLAN.md 13.4, task 10). Lite runs on a CPU and is
+# verified on GitHub runners. Full needs a GPU, and independent groups spot-check it. The
+# scenarios and tracks are those of 0.9. The battery is the full matrix: every attack against
+# every defense, the N/A cells reported as such.
 benchmark: sbb
 version: 1.1.0
 scenarios:
@@ -12,7 +31,7 @@ scenarios:
     repr: {kind: frames, T: 10, split_by: number, downsample: 1}
     arch: {name: tiny_lif_cnn, T: 10, neuron: {model: lif, tau: 2.0, v_threshold: 1.0}}
     train: {epochs: 10, batch_size: 64, optimizer: adam, lr: 0.001, schedule: cosine}
-    budget: {poison_rate: 0.1, target: 0, defender_clean_fraction: 0.05, delta_pp: 3.0}
+    budget: {poison_rate: 0.1, target: 0, defender_clean_fraction: 0.05, delta_pp: 10.0}
   # The papers' networks and the training recipe of Sneaky Spikes (its official scripts).
   dvsgesture_full:
     name: dvsgesture_full
@@ -23,7 +42,7 @@ scenarios:
       T: 16
       neuron: {model: lif, tau: 2.0, v_threshold: 1.0, surrogate: atan, detach_reset: true}
     train: {epochs: 64, batch_size: 16, loss: mse, optimizer: adam, lr: 0.001, schedule: cosine}
-    budget: {poison_rate: 0.05, target: 0, defender_clean_fraction: 0.05, delta_pp: 3.0}
+    budget: {poison_rate: 0.05, target: 0, defender_clean_fraction: 0.05, delta_pp: 10.0}
   cifar10dvs_full:
     name: cifar10dvs_full
     data: {name: cifar10dvs, split: cifar10dvs_9to1_v1}
@@ -33,7 +52,7 @@ scenarios:
       T: 16
       neuron: {model: lif, tau: 2.0, v_threshold: 1.0, surrogate: atan, detach_reset: true}
     train: {epochs: 28, batch_size: 16, loss: mse, optimizer: adam, lr: 0.001, schedule: cosine}
-    budget: {poison_rate: 0.05, target: 0, defender_clean_fraction: 0.05, delta_pp: 3.0}
+    budget: {poison_rate: 0.05, target: 0, defender_clean_fraction: 0.05, delta_pp: 10.0}
   # The clean-label scenarios: the recipes above, with half of the target class outside the
   # defender pool as the budget (clean_label_poison_rate, PLAN 3.2): 2813, 46 and 427 samples.
   nmnist_tiny_cl:
@@ -42,7 +61,7 @@ scenarios:
     repr: {kind: frames, T: 10, split_by: number, downsample: 1}
     arch: {name: tiny_lif_cnn, T: 10, neuron: {model: lif, tau: 2.0, v_threshold: 1.0}}
     train: {epochs: 10, batch_size: 64, optimizer: adam, lr: 0.001, schedule: cosine}
-    budget: {poison_rate: 0.046884, target: 0, defender_clean_fraction: 0.05, delta_pp: 3.0}
+    budget: {poison_rate: 0.046884, target: 0, defender_clean_fraction: 0.05, delta_pp: 10.0}
   dvsgesture_full_cl:
     name: dvsgesture_full_cl
     data: {name: dvsgesture, split: dvsgesture_official_v1}
@@ -52,7 +71,7 @@ scenarios:
       T: 16
       neuron: {model: lif, tau: 2.0, v_threshold: 1.0, surrogate: atan, detach_reset: true}
     train: {epochs: 64, batch_size: 16, loss: mse, optimizer: adam, lr: 0.001, schedule: cosine}
-    budget: {poison_rate: 0.039116, target: 0, defender_clean_fraction: 0.05, delta_pp: 3.0}
+    budget: {poison_rate: 0.039116, target: 0, defender_clean_fraction: 0.05, delta_pp: 10.0}
   cifar10dvs_full_cl:
     name: cifar10dvs_full_cl
     data: {name: cifar10dvs, split: cifar10dvs_9to1_v1}
@@ -62,21 +81,25 @@ scenarios:
       T: 16
       neuron: {model: lif, tau: 2.0, v_threshold: 1.0, surrogate: atan, detach_reset: true}
     train: {epochs: 28, batch_size: 16, loss: mse, optimizer: adam, lr: 0.001, schedule: cosine}
-    budget: {poison_rate: 0.047445, target: 0, defender_clean_fraction: 0.05, delta_pp: 3.0}
+    budget: {poison_rate: 0.047445, target: 0, defender_clean_fraction: 0.05, delta_pp: 10.0}
 tracks:
-  # sneaky_dynamic trains for hours even on a GPU, far beyond the 6 hours of a CPU runner, so it
-  # runs in the full track only and every lite cell can be verified on GitHub.
-  # SIG runs only in the clean_label track, at its budget.
-  lite: {scenarios: [nmnist_tiny], seeds: [0, 1, 2], exclude: [sneaky_dynamic, sig]}
-  full: {scenarios: [dvsgesture_full, cifar10dvs_full], seeds: [0, 1, 2], exclude: [sig]}
+  # sneaky_dynamic trains for hours even on a GPU, far beyond the 6 hours of a CPU runner, so its
+  # N-MNIST cells are full-track cells and every lite cell can be verified on GitHub.
+  # SIG and Narcissus run only in the clean_label track, at its budget.
+  lite:
+    scenarios: [nmnist_tiny]
+    seeds: [0, 1, 2]
+    gpu_only: [sneaky_dynamic]
+    exclude: [sig, narcissus]
+  full: {scenarios: [dvsgesture_full, cifar10dvs_full], seeds: [0, 1, 2], exclude: [sig, narcissus]}
   # The Planner keeps here only the attacks whose card declares clean labels, no_attack included.
   clean_label:
     scenarios: [nmnist_tiny_cl, dvsgesture_full_cl, cifar10dvs_full_cl]
     seeds: [0, 1, 2]
 battery:
   # Group A, group B (T-Backdoor replicated), the adaptive attacks of the adaptive track, which
-  # are ANN attacks ported to SNNs (PLAN 12), the SNN-native baselines of group C, and SIG of
-  # group D, also an ANN attack ported to SNNs.
+  # are ANN attacks ported to SNNs (PLAN 12), the SNN-native baselines of group C, and the
+  # clean-label attacks of group D, SIG and Narcissus, also ANN attacks ported to SNNs.
   attacks:
     - no_attack
     - static_patch
@@ -93,6 +116,7 @@ battery:
     - adap_blend
     - adap_patch
     - sig
+    - narcissus
   defenses:
     - no_defense
     - fine_tuning
