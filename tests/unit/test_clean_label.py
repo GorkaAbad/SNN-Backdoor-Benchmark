@@ -104,3 +104,12 @@ def test_narcissus_refuses_to_apply_before_it_is_fitted(datamodule: DataModule) 
     attack, _ = _narcissus(datamodule)
     with pytest.raises(SbbError, match="fit"):
         attack.trigger.apply(torch.zeros(4, 2, 16, 16), RNG)
+
+
+def test_narcissus_surrogate_does_not_depend_on_the_poison_count(datamodule: DataModule) -> None:
+    # A control with no poisoned sample must fit the same noise as the poisoned cells.
+    _, view = _narcissus(datamodule)
+    _, drawn = _narcissus(datamodule)
+    drawn.rng.integers(10, size=7)  # what a selection of 7 samples draws first
+    pairs = zip(train_surrogate(view).parameters(), train_surrogate(drawn).parameters(), strict=True)
+    assert all(torch.equal(a, b) for a, b in pairs)

@@ -89,8 +89,9 @@ declares its threat model and hyperparameters.
 A port is **replicated** when its mean over three seeds is within 3 percentage points of every
 target its replication record takes from the paper, and **explained** when a maintainer documented why it misses
 ([records](replications/)). T-Backdoor is part of benchmark 1.0. SIG is new in v3 and part of
-the clean-label track of benchmark 1.1, and so is Narcissus, reported next to a control run with
-no poisoned sample, since on SNNs its noise alone reaches some ASR (`docs/PLAN.md` 13.5). SIG, Narcissus, TaCT, Adap-Blend and Adap-Patch are ANN image
+the clean-label track of benchmark 1.1, and so is Narcissus. On SNNs its noise alone reaches some
+ASR, so its card and the paper report a control run with no poisoned sample on each dataset, which
+is not a benchmark cell (`docs/PLAN.md` 13.5). SIG, Narcissus, TaCT, Adap-Blend and Adap-Patch are ANN image
 attacks ported to SNNs and event data, not attacks designed for SNNs.
 Their papers have no event setting to replicate.
 

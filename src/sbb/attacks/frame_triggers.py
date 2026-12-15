@@ -442,11 +442,14 @@ def train_surrogate(view: AttackerView) -> SNNModel:
     The Game seeds the global torch stream before the clean model and again before the attack, so
     a model drawn from it would start from the clean model's weights and train into the victim's
     twin. The surrogate draws from a forked stream seeded from view.rng instead, which also leaves
-    the global stream, and so the victim's training, as for any other attack.
+    the global stream, and so the victim's training, as for any other attack. The seed comes from
+    a child of view.rng, so it does not depend on how many draws the selection took before: a
+    control with no poisoned sample trains the same surrogate as the poisoned cells.
     """
     trainer = view.trainer
+    seed = int(view.rng.spawn(1)[0].integers(2**62))
     with torch.random.fork_rng(devices=[trainer.device] if trainer.device.type == "cuda" else []):
-        torch.manual_seed(int(view.rng.integers(2**62)))
+        torch.manual_seed(seed)
         model = build_model(view.arch, view.scenario.input_shape, view.scenario.num_classes)
         return trainer.fit(model, view.train_set.loader(trainer.spec.batch_size, shuffle=True))
 
