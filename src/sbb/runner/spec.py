@@ -31,13 +31,15 @@ class TrackSpec(BaseModel, extra="forbid"):
     """Scenarios and seeds of one track.
 
     Attributes:
-        exclude: Methods of the battery this track leaves out, for example an attack too slow to
-            verify on a CPU runner in the lite track.
+        exclude: Methods of the battery this track leaves out.
+        gpu_only: Methods whose cells in this track's scenarios are full-track cells, run on a GPU
+            and verified like the full track, for example an attack too slow for a CPU runner.
     """
 
     scenarios: list[str]
     seeds: list[int]
     exclude: list[str] = []
+    gpu_only: list[str] = []
 
 
 class BenchmarkSpec(BaseModel, extra="forbid"):
@@ -59,8 +61,8 @@ class BenchmarkSpec(BaseModel, extra="forbid"):
             if unknown := set(spec.scenarios) - set(self.scenarios):
                 raise ValueError(f"track {track} uses unknown scenarios {sorted(unknown)}")
             battery = {*self.battery.attacks, *self.battery.defenses}
-            if unknown := set(spec.exclude) - battery:
-                raise ValueError(f"track {track} excludes {sorted(unknown)}, not in the battery")
+            if unknown := {*spec.exclude, *spec.gpu_only} - battery:
+                raise ValueError(f"track {track} names {sorted(unknown)}, not in the battery")
         # The site picks cells by version and scenario, without the track.
         listed = [s for spec in self.tracks.values() for s in spec.scenarios]
         if twice := sorted({s for s in listed if listed.count(s) > 1}):

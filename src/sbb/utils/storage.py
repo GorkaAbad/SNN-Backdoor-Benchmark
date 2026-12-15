@@ -62,7 +62,7 @@ class HubStore(ArtifactStore):
     Args:
         repo_id: The repository, for example "<hf-org>/sbb-zoo".
         revision: The commit or branch to read, and the branch to write.
-        prefix: The folder of the artifacts in the repository, the benchmark version in the zoo.
+        prefix: The folder of the artifacts in the repository, `artifacts` in the zoo.
         repo_type: "model" for the zoo.
     """
 
@@ -150,8 +150,11 @@ class ArtifactCache:
             return path
         if self.remote and (remote_path := self.remote.get(key)):
             staging = self._staging()
-            shutil.copytree(remote_path, staging, dirs_exist_ok=True)
-            self.local.put(key, staging)
+            try:
+                shutil.copytree(remote_path, staging, dirs_exist_ok=True)
+                self.local.put(key, staging)
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
             return self.local.root / key
         log.info("building artifact %s", key)
         staging = self._staging()

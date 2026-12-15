@@ -82,7 +82,9 @@ def test_cache_takes_an_artifact_from_the_hub_before_building(
     assert (path / "model.safetensors").read_bytes() == b"abc"
 
 
-def test_zoo_push_and_pull_the_artifacts_of_a_version(hub: type[FakeHub], tmp_path: Path) -> None:
+def test_zoo_keeps_every_version_in_one_folder_and_pulls_what_results_name(
+    hub: type[FakeHub], tmp_path: Path
+) -> None:
     out, site = tmp_path / "results", tmp_path / "site.yaml"
     site.write_text(f"name: test\ndevice: cpu\ncache_dir: {tmp_path / 'cache'}\n")
     smoke = Path(__file__).parents[2] / "benchmarks" / "smoke.yaml"
@@ -91,12 +93,14 @@ def test_zoo_push_and_pull_the_artifacts_of_a_version(hub: type[FakeHub], tmp_pa
     pushed = CliRunner().invoke(app, ["zoo", "push", "smoke-0.1.0", "--repo", "org/zoo", *args])
     assert pushed.exit_code == 0, pushed.output
     assert hub.commits == 1
-    on_hub = {p.name for p in (hub.root / "org" / "zoo" / "smoke-0.1.0").iterdir()}
+    on_hub = {p.name for p in (hub.root / "org" / "zoo" / "artifacts").iterdir()}
     assert on_hub, "the models of the results are on the Hub"
+    _artifact(hub.root / "org" / "zoo" / "artifacts", "of-another-version")
 
     elsewhere = tmp_path / "other.yaml"
     elsewhere.write_text(f"name: other\ndevice: cpu\ncache_dir: {tmp_path / 'other'}\n")
-    pull = ["zoo", "pull", "smoke-0.1.0", "--repo", "org/zoo", "--site", str(elsewhere)]
-    pulled = CliRunner().invoke(app, pull)
+    pull = ["zoo", "pull", "smoke-0.1.0", "--repo", "org/zoo", "--out", str(out)]
+    pulled = CliRunner().invoke(app, [*pull, "--site", str(elsewhere)])
     assert pulled.exit_code == 0, pulled.output
-    assert {p.name for p in (tmp_path / "other" / "artifacts").iterdir()} >= on_hub
+    cached = {p.name for p in (tmp_path / "other" / "artifacts").iterdir()} - {".locks"}
+    assert cached == on_hub, "the results' artifacts, not the other version's"

@@ -9,7 +9,6 @@ dist/
 
 # Private site profiles (cluster names, accounts, paths). Never pushed.
 sites/private/
-CLAUDE.local.md
 runs/
 .coverage
 

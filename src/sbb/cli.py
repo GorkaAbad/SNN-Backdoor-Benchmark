@@ -167,10 +167,11 @@ def replicate(
     cells = record.cells()
     if not _execute(cells, store, _site(site), out):
         return
-    if Planner.pending(cells, store):
-        console.print("[red]some cells failed, the record is not updated[/]")
-        raise typer.Exit(1)
-    filled = record.with_results([store.get(cell.key()) for cell in cells])
+    try:  # a seed that failed, or ended invalid_attack, names itself
+        filled = record.with_results([store.get(cell.key()) for cell in cells])
+    except SbbError as error:
+        console.print(f"[red]{error}, the record is not updated[/]")
+        raise typer.Exit(1) from None
     table = Table("setting", "metric", "paper %", "ours %")
     for target in filled.targets:
         assert target.ours is not None
@@ -188,7 +189,17 @@ def replicate(
 zoo = typer.Typer(no_args_is_help=True, help="Share cached models through a Hugging Face Hub repo.")
 app.add_typer(zoo, name="zoo")
 ZOO = "sbb-zoo/checkpoints"
+ZOO_FOLDER = "artifacts"  # the zoo keeps the artifacts of every version as artifacts/<key>/
 Repo = Annotated[str, typer.Option(help="Hub repository of the zoo.")]
+
+
+def _artifact_keys(out: Path, version: str) -> list[str]:
+    """The keys of the stored artifacts that the results of version in out reference."""
+    results = LocalResultStore(out).query(benchmark_version=version)
+    # The poison_set key identifies the poison set, which is rebuilt in every cell, not stored.
+    return sorted(
+        {key for r in results for name, key in r.artifacts.items() if name != "poison_set"}
+    )
 
 
 @zoo.command("push")
@@ -198,15 +209,11 @@ def zoo_push(version: str, repo: Repo = ZOO, out: Out = Path("results"), site: S
     Needs a Hub token with write access (HF_TOKEN, or hf auth login).
     """
     local = LocalStore(_site(site).cache_dir / "artifacts")
-    results = LocalResultStore(out).query(benchmark_version=version)
-    # The poison_set key identifies the poison set, which is rebuilt in every cell, not stored.
-    keys = sorted(
-        {key for r in results for name, key in r.artifacts.items() if name != "poison_set"}
-    )
+    keys = _artifact_keys(out, version)
     found = {key: path for key in keys if (path := local.get(key))}
     if found:
-        HubStore(repo, prefix=version).put_many(found)
-    console.print(f"pushed {len(found)} of {len(keys)} artifacts to {repo} under {version}")
+        HubStore(repo, prefix=ZOO_FOLDER).put_many(found)
+    console.print(f"pushed {len(found)} of {len(keys)} artifacts of {version} to {repo}")
 
 
 @zoo.command("pull")
@@ -214,19 +221,24 @@ def zoo_pull(
     version: str,
     repo: Repo = ZOO,
     revision: Annotated[str, typer.Option(help="Commit or branch of the zoo.")] = "main",
+    out: Out = Path("results"),
     site: Site = None,
 ) -> None:
-    """Copy the artifacts of VERSION from the Hub into the local cache, which runs look up first."""
-    hub = HubStore(repo, revision, prefix=version)
+    """Copy the artifacts that the results of VERSION reference from the Hub into the local cache.
+
+    Runs look up the local cache first. Artifacts missing from the Hub are left out.
+    """
+    hub = HubStore(repo, revision, prefix=ZOO_FOLDER)
     cache = ArtifactCache(LocalStore(_site(site).cache_dir / "artifacts"), hub)
 
     def missing(directory: Path) -> None:
         raise SbbError("listed on the Hub but not downloadable")
 
-    keys = hub.keys()
-    for key in keys:
+    keys = _artifact_keys(out, version)
+    on_hub = set(hub.keys()).intersection(keys)
+    for key in sorted(on_hub):
         cache.get_or_build(key, missing)
-    console.print(f"{len(keys)} artifacts of {version} are in the local cache")
+    console.print(f"{len(on_hub)} of {len(keys)} artifacts of {version} are in the local cache")
 
 
 @app.command()
@@ -270,16 +282,14 @@ def validate(paths: list[Path]) -> None:
 @app.command()
 def reproduce(
     result_json: Path,
+    verifier: Annotated[str, typer.Option(envvar="SBB_SUBMITTER", help="Your GitHub handle.")],
+    verifier_org: Annotated[
+        str, typer.Option(envvar="SBB_SUBMITTER_ORG", help="Your organization.")
+    ],
     site: Site = None,
     verifications: Annotated[Path, typer.Option(help="Root of the verification records.")] = Path(
         "verifications"
     ),
-    verifier: Annotated[
-        str, typer.Option(envvar="SBB_SUBMITTER", help="Your GitHub handle.")
-    ] = "unknown",
-    verifier_org: Annotated[
-        str, typer.Option(envvar="SBB_SUBMITTER_ORG", help="Your organization.")
-    ] = "unknown",
     tolerance_pp: Annotated[
         float | None, typer.Option(help="Allowed difference. Default: the track's.")
     ] = None,
@@ -287,7 +297,11 @@ def reproduce(
         Path, typer.Option(help="Benchmark specs, one of them of the result's version.")
     ] = Path("benchmarks"),
 ) -> None:
-    """Rerun the cell of RESULT_JSON on this site and write a Verification record."""
+    """Rerun the cell of RESULT_JSON on this site and write a Verification record.
+
+    A rerun that fails where the result did not writes no record and exits 1: a crash here, such
+    as a download error or no memory, says nothing about the result.
+    """
     original = CellResult.model_validate_json(result_json.read_text())
     # Before the rerun, which can be long. An explicit 0 asks for an exact match.
     tolerance: float | dict[str, float] = (
@@ -296,6 +310,9 @@ def reproduce(
         else tolerance_pp
     )
     rerun = _site(site).game("reproduce").run(original.cell)
+    if rerun.outcome == "failed" and original.outcome != "failed":
+        console.print(f"[red]the rerun failed, no record written[/]: {rerun.reason}")
+        raise typer.Exit(1)
     check = verify(original, rerun, verifier, verifier_org)
     path = check.path(verifications, original)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -317,14 +334,18 @@ def unverified(
     """Print the result files of TRACK that no record of VERIFIER covers, one per line.
 
     The verify-lite workflow reruns them. A result rerun under the same key with other numbers
-    needs a new record.
+    needs a new record. A result carried over from another result in RESULTS is left out, since
+    sbb carry-over copies the records of its original to it.
     """
     paths = {
         p: CellResult.model_validate_json(p.read_text())
         for p in sorted(results.glob("*/*.json"))
         if p.parent.name != "manifests"
     }
-    chosen = [r for r in paths.values() if r.cell.track == track]
+    keys = {r.key for r in paths.values()}
+    chosen = [
+        r for r in paths.values() if r.cell.track == track and r.provenance.carried_from not in keys
+    ]
     pending = {r.key for r in _unverified(chosen, _verifications(verifications), verifier)}
     for path, r in paths.items():
         if r.key in pending:
@@ -346,7 +367,10 @@ def carry_over(
     """Copy the SOURCE results whose cells SPEC plans again unchanged into SPEC's version.
 
     A cell is unchanged when only its benchmark version differs: same scenario, seed, track and
-    attack and defense versions. Failed results are not carried, and cells already in OUT stay.
+    attack and defense versions. A larger validity budget (delta_pp) also counts as unchanged
+    for ok and not applicable results (sbb.results.carry). Failed results are not carried, and
+    cells already in OUT stay. Running it again copies the records that reached the SOURCE
+    results since the first carry.
     """
     sources = LocalResultStore(results).query(benchmark_version=source)
     old = {unversioned(r.cell): r for r in sources}
@@ -357,12 +381,17 @@ def carry_over(
     store, carried = LocalResultStore(out), 0
     for cell in Planner(BenchmarkSpec.load(spec)).cells():
         original = old.get(unversioned(cell))
-        if original is None or store.get(cell.key()) is not None:
+        if original is None:
             continue
-        if (result := carry(original, cell)) is None:
-            continue
-        store.save(result)
-        carried += 1
+        result = store.get(cell.key())
+        if result is None:
+            result = carry(original, cell)
+            if result is None:
+                continue
+            store.save(result)
+            carried += 1
+        elif result.provenance.carried_from != original.key:
+            continue  # run in this version, so only its own records apply
         if verifications is not None:
             for check in records[original.key]:
                 moved = carry_check(check, result)

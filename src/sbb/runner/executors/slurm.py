@@ -7,10 +7,17 @@ from pathlib import Path
 
 from sbb.core.scenario import Cell
 from sbb.runner.executors.base import Executor
+from sbb.utils.errors import SbbError
+
+# Slurm's default MaxArraySize is 1001, so an array holds at most 1000 tasks.
+# ponytail: fixed; read MaxArraySize from `scontrol show config` if a cluster sets it lower.
+MAX_ARRAY = 1000
 
 
 class SlurmExecutor(Executor):
-    """One array job, at most site.max_parallel tasks at a time, one cell per task.
+    """Array jobs of at most MAX_ARRAY cells, at most site.max_parallel tasks at a time.
+
+    Each array starts when the one before it ends, so max_parallel holds over all of them.
 
     site.slurm entries become `#SBATCH --<key>=<value>` lines, and its "extra" entry is copied as
     is, one line per line. With runtime apptainer, each task runs the site's image with
@@ -20,17 +27,21 @@ class SlurmExecutor(Executor):
     """
 
     def submit(self, cells: Sequence[Cell], out_dir: Path) -> list[str]:
-        """Write the job, submit it with sbatch, and return the array's job id."""
-        if not cells:
-            return []
-        job = self.write_job(cells, out_dir)
+        """Write the jobs, submit them with sbatch, and return the arrays' job ids."""
         out_dir.mkdir(parents=True, exist_ok=True)  # apptainer binds only existing paths
-        script = job / "array.sbatch"
-        script.write_text(self.script(job, len(cells), out_dir.resolve()))
-        submitted = subprocess.run(
-            ["sbatch", "--parsable", str(script)], capture_output=True, text=True, check=True
-        )
-        return [submitted.stdout.strip().split(";")[0]]
+        ids: list[str] = []
+        for start in range(0, len(cells), MAX_ARRAY):
+            chunk = cells[start : start + MAX_ARRAY]
+            job = self.write_job(chunk, out_dir)
+            script = job / "array.sbatch"
+            script.write_text(self.script(job, len(chunk), out_dir.resolve()))
+            after = [f"--dependency=afterany:{ids[-1]}"] if ids else []
+            command = ["sbatch", "--parsable", *after, str(script)]
+            submitted = subprocess.run(command, capture_output=True, text=True, check=False)
+            if submitted.returncode:
+                raise SbbError(f"sbatch refused {script}: {submitted.stderr.strip()}")
+            ids.append(submitted.stdout.strip().split(";")[0])
+        return ids
 
     def script(self, job: Path, n: int, out_dir: Path) -> str:
         """The sbatch script of a job of n cells."""

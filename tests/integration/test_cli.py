@@ -8,13 +8,16 @@ from typer.testing import CliRunner
 
 from sbb.cli import app
 from sbb.core.result import CellResult
+from sbb.results.carry import unversioned
 from sbb.results.replication import ReplicationRecord
+from sbb.results.store import LocalResultStore
 from sbb.runner.planner import Planner
 from sbb.runner.spec import BenchmarkSpec
 from tests.conftest import SCENARIO
 from tests.unit.test_site import _check
 
-SMOKE = Path(__file__).parents[2] / "benchmarks" / "smoke.yaml"
+ROOT = Path(__file__).parents[2]
+SMOKE = ROOT / "benchmarks" / "smoke.yaml"
 
 
 def _site(tmp_path: Path) -> Path:
@@ -60,6 +63,31 @@ def test_carry_over_copies_identical_cells_and_their_records(tmp_path: Path) -> 
     assert len(list((checks / "smoke-0.2.0").glob("*/*.json"))) == 1
     again = CliRunner().invoke(app, ["run", str(new_spec), "--site", str(site), "--out", str(out)])
     assert "4 cells, 0 pending" in unstyle(again.output)  # nothing left to run
+    # verify-lite reruns only the 3 unverified originals, whose records carry-over copies.
+    unverified = ["unverified", str(out), "--verifications", str(checks)]
+    listed = unstyle(CliRunner().invoke(app, unverified).output).split()
+    assert len(listed) == 3 and all("smoke-0.1.0" in path for path in listed)
+
+    # A record of the original that lands after the carry follows it on the next carry-over.
+    late = _check(original, "match", "another-verifier")
+    late.path(checks, original).write_text(late.model_dump_json())
+    synced = CliRunner().invoke(app, [*args, "--out", str(out), "--verifications", str(checks)])
+    assert synced.exit_code == 0, synced.output
+    assert "carried 0 results" in unstyle(synced.output)
+    assert len(list((checks / "smoke-0.2.0").glob("*/*.json"))) == 2
+
+
+def test_benchmark_1_0_1_reruns_only_the_attacks_rejected_at_3_pp(tmp_path: Path) -> None:
+    spec, stored, out = ROOT / "benchmarks" / "v1.0.1.yaml", ROOT / "results", tmp_path / "results"
+    args = ["carry-over", str(spec), "--source", "1.0.0", "--results", str(stored)]
+    carried = CliRunner().invoke(app, [*args, "--out", str(out)])
+    assert carried.exit_code == 0, carried.output
+    assert "carried 1740 results" in unstyle(carried.output)  # 1695 ok, 45 not applicable
+    sources = LocalResultStore(stored).query(benchmark_version="1.0.0")
+    old = {unversioned(r.cell): r for r in sources}
+    pending = Planner.pending(Planner(BenchmarkSpec.load(spec)).cells(), LocalResultStore(out))
+    assert len(pending) == 105
+    assert {old[unversioned(cell)].outcome for cell in pending} == {"invalid_attack"}
 
 
 def test_run_cell_runs_one_cell_from_json(tmp_path: Path) -> None:
@@ -150,8 +178,8 @@ def test_bundle_validate_and_reproduce_a_plugin(tmp_path: Path) -> None:
     original = next((out / "smoke-0.1.0").glob("*.json"))
     verifications = tmp_path / "verifications"
     args = ["reproduce", str(original), "--site", str(site), "--verifications", str(verifications)]
-    args += ["--benchmarks", str(SMOKE.parent)]
-    reproduced = CliRunner().invoke(app, [*args, "--verifier", "bob", "--verifier-org", "lab"])
+    args += ["--benchmarks", str(SMOKE.parent), "--verifier", "bob", "--verifier-org", "lab"]
+    reproduced = CliRunner().invoke(app, args)
     assert reproduced.exit_code == 0, reproduced.output
     (record,) = verifications.rglob("*.json")
     assert unstyle(reproduced.output).startswith("match")  # same seed, same CPU: exact
@@ -178,6 +206,7 @@ def test_bundle_validate_and_reproduce_a_plugin(tmp_path: Path) -> None:
     copy.write_text(json.dumps(shifted))
     by_spec = tmp_path / "by_spec"
     loose = ["reproduce", str(copy), "--site", str(site), "--verifications", str(by_spec)]
+    loose += ["--verifier", "bob", "--verifier-org", "lab"]
     judged = CliRunner().invoke(app, [*loose, "--benchmarks", str(SMOKE.parent)])
     assert judged.exit_code == 0 and unstyle(judged.output).startswith("mismatch")
 
@@ -208,3 +237,51 @@ def test_reproduce_judges_full_results_with_the_seed_tolerance(tmp_path: Path) -
     assert tolerance == {"ca": pytest.approx(2.0 * 1.63299, abs=1e-4)}  # max(2 pp, 2 x std)
     lite = _result(track="lite", ca=0.5)
     assert _default_tolerance(lite, tmp_path, SMOKE.parent) == {"ca": 1.0}
+
+
+def test_reproduce_writes_no_record_when_the_rerun_crashes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_policy import _result
+
+    original = _result(track="lite", ca=0.9)
+    path = tmp_path / f"{original.key}.json"
+    path.write_text(original.model_dump_json())
+    failed = {"outcome": "failed", "reason": "no dataset", "metrics": {}}
+    crashed = original.model_copy(update=failed)
+    monkeypatch.setattr("sbb.core.game.Game.run", lambda self, cell: crashed)
+    records = tmp_path / "verifications"
+    args = ["reproduce", str(path), "--site", str(_site(tmp_path)), "--tolerance-pp", "1"]
+    args += ["--verifications", str(records)]
+    who = {"SBB_SUBMITTER": "bob", "SBB_SUBMITTER_ORG": "lab"}
+    result = CliRunner().invoke(app, args, env=who)
+    assert result.exit_code == 1 and "no dataset" in unstyle(result.output)
+    assert not records.exists()  # a crash of the rerun would otherwise dispute the result
+    # A record must name its verifier, or the policy could not tell whose it is.
+    anonymous = CliRunner().invoke(app, args, env=dict.fromkeys(who))
+    assert anonymous.exit_code == 2 and not records.exists()
+
+
+def test_replicate_names_a_seed_that_did_not_end_ok(tmp_path: Path) -> None:
+    from tests.unit.test_policy import PROVENANCE
+
+    records, out = tmp_path / "replications", tmp_path / "results"
+    records.mkdir()
+    setting = SCENARIO.model_dump(mode="json")
+    record = {
+        "method": "static_patch",
+        "source": "test",
+        "seeds": [0],
+        "targets": [{"setting": setting, "reported": {"asr_all": 100.0}}],
+    }
+    (records / "static_patch.yaml").write_text(yaml.safe_dump(record))
+    (cell,) = ReplicationRecord.load(records / "static_patch.yaml").cells()
+    reason = "the attack costs 9 pp of clean accuracy"
+    stored = CellResult(
+        key=cell.key(), cell=cell, outcome="invalid_attack", reason=reason, provenance=PROVENANCE
+    )
+    LocalResultStore(out).save(stored)
+    args = ["replicate", "static_patch", "--records", str(records), "--out", str(out)]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 1 and reason in unstyle(result.output)
+    assert not (out / "replications").exists()

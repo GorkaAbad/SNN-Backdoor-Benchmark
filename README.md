@@ -153,20 +153,21 @@ uv run sbb plan benchmarks/v1.0.yaml
 Add `--csv status.csv` to write every cell with its state (done, missing, not applicable or
 failed), its verification and its metrics. The leaderboard publishes the same file for main.
 
-Run the lite track on N-MNIST (downloaded on first use), then build the leaderboard locally:
+Run the lite track on N-MNIST (downloaded on first use) into `runs/`, then build a leaderboard
+of your results:
 
 ```bash
-uv run sbb run benchmarks/v1.0.yaml --track lite --site sites/examples/local-cpu.yaml
-uv run sbb site build --out _site
+uv run sbb run benchmarks/v1.0.yaml --track lite --site sites/examples/local-cpu.yaml --out runs
+uv run sbb site build --results runs --out _site
 python -m http.server -d _site 8000
 ```
 
-Each cell is written to `results/<version>/<key>.json`, and cells that already have a result are
-skipped. The trained models of the published results are on the Hugging Face Hub
-([sbb-zoo/checkpoints](https://huggingface.co/sbb-zoo/checkpoints)): `uv run sbb zoo pull 1.0.0`
-copies them into your cache, so defenses rerun on exactly those models. For benchmark 1.0 the zoo
-holds 777 of the 1667 models, since the others were lost before the upload. A rerun trains any
-model that is missing. The full track needs a GPU. [docs/sites.md](docs/sites.md) covers workstations, Slurm
+Each cell is written to `runs/<version>/<key>.json`, and cells that already have a result are
+skipped, so a run resumes where it stopped. The published results are in `results/`, and
+`uv run sbb site build` without `--results` builds the leaderboard from them. The trained models of the published results are on the Hugging Face Hub
+([sbb-zoo/checkpoints](https://huggingface.co/sbb-zoo/checkpoints)): `uv run sbb zoo pull 1.0.1`
+copies them into your cache, so defenses rerun on exactly those models. The zoo holds every
+model of benchmarks 1.0.0 (1667), 1.0.1 (1754) and 1.0.2 (1787). The full track needs a GPU. [docs/sites.md](docs/sites.md) covers workstations, Slurm
 clusters and the container image.
 
 ## How it works
@@ -187,7 +188,7 @@ The benchmark has two tracks. The **lite** track runs on N-MNIST with a network 
 for a CPU, and GitHub Actions reruns every lite result on a CPU after merge to verify it. The
 lite results of benchmark 1.0 ran on a GPU. The **full** track runs the papers' networks on
 DVS128 Gesture and CIFAR10-DVS on GPUs, and its results are self-reported until a group from
-another organization reproduces them ([docs/verifying.md](docs/verifying.md)). Models, poisoned sets and frames are cached by content, so cells that
+another organization reproduces them ([docs/verifying.md](docs/verifying.md)). Models and frames are cached by content, so cells that
 share a model train it once.
 
 ## Contributing
