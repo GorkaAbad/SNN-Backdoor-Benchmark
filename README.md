@@ -72,7 +72,9 @@ declares its threat model and hyperparameters.
 
 | Attack | Paper | Threat model | Trigger | Replication |
 |---|---|---|---|---|
+| SIG, ported from ANNs (`sig`) | ANN attack, [Barni et al., ICIP 2019](https://arxiv.org/abs/1902.11237) | data poisoning, clean-label | sinusoid over the frames on every pixel | not applicable |
 | TaCT, ported from ANNs (`tact`) | ANN attack, [Tang et al., USENIX Security 2021](https://arxiv.org/abs/1908.00686) | data poisoning, adaptive (STRIP) | patch aimed at one source class, with cover samples | not applicable |
+| Narcissus, ported from ANNs (`narcissus`) | ANN attack, [Zeng et al., CCS 2023](https://arxiv.org/abs/2204.05255) | data poisoning, clean-label | noise optimized on the attacker's own surrogate, magnified at test time | not applicable |
 | Adap-Blend, ported from ANNs (`adap_blend`) | ANN attack, [Qi et al., ICLR 2023](https://arxiv.org/abs/2205.13613) | data poisoning, adaptive (activation clustering) | blended pattern, partial when poisoning | not applicable |
 | Adap-Patch, ported from ANNs (`adap_patch`) | ANN attack, [Qi et al., ICLR 2023](https://arxiv.org/abs/2205.13613) | data poisoning, adaptive (activation clustering) | faint corner patches, opaque at test time | not applicable |
 | Sneaky Spikes, static (`sneaky_static`) | [Abad et al., NDSS 2024](https://arxiv.org/abs/2302.06279) | data poisoning | static patch in every frame | replicated |
@@ -86,8 +88,11 @@ declares its threat model and hyperparameters.
 
 A port is **replicated** when its mean over three seeds is within 3 percentage points of every
 target its replication record takes from the paper, and **explained** when a maintainer documented why it misses
-([records](replications/)). T-Backdoor is part of benchmark 1.0. TaCT, Adap-Blend and
-Adap-Patch are ANN image attacks ported to SNNs and event data, not attacks designed for SNNs.
+([records](replications/)). T-Backdoor is part of benchmark 1.0. SIG is new in v3 and part of
+the clean-label track of benchmark 1.1, and so is Narcissus. On SNNs its noise alone reaches some
+ASR, and on CIFAR10-DVS as much as the poisoned victims, so its card and the paper report a control run with no poisoned sample on each dataset, which
+is not a benchmark cell (`docs/PLAN.md` 13.5). SIG, Narcissus, TaCT, Adap-Blend and Adap-Patch are ANN image
+attacks ported to SNNs and event data, not attacks designed for SNNs.
 Their papers have no event setting to replicate.
 
 ### Defenses
@@ -140,10 +145,10 @@ Run the smoke benchmark, a few cells on synthetic data that finish in seconds:
 uv run sbb run benchmarks/smoke.yaml --site sites/examples/local-cpu.yaml
 ```
 
-List the cells of benchmark 1.0, with the reason for each cell that is not applicable:
+List the cells of benchmark 1.1, with the reason for each cell that is not applicable:
 
 ```bash
-uv run sbb plan benchmarks/v1.0.yaml
+uv run sbb plan benchmarks/v1.1.yaml
 ```
 
 Add `--csv status.csv` to write every cell with its state (done, missing, not applicable or
@@ -153,7 +158,7 @@ Run the lite track on N-MNIST (downloaded on first use) into `runs/`, then build
 of your results:
 
 ```bash
-uv run sbb run benchmarks/v1.0.yaml --track lite --site sites/examples/local-cpu.yaml --out runs
+uv run sbb run benchmarks/v1.1.yaml --track lite --site sites/examples/local-cpu.yaml --out runs
 uv run sbb site build --results runs --out _site
 python -m http.server -d _site 8000
 ```
@@ -161,9 +166,9 @@ python -m http.server -d _site 8000
 Each cell is written to `runs/<version>/<key>.json`, and cells that already have a result are
 skipped, so a run resumes where it stopped. The published results are in `results/`, and
 `uv run sbb site build` without `--results` builds the leaderboard from them. The trained models of the published results are on the Hugging Face Hub
-([sbb-zoo/checkpoints](https://huggingface.co/sbb-zoo/checkpoints)): `uv run sbb zoo pull 1.0.1`
+([sbb-zoo/checkpoints](https://huggingface.co/sbb-zoo/checkpoints)): `uv run sbb zoo pull 1.1.0`
 copies them into your cache, so defenses rerun on exactly those models. The zoo holds every
-model of benchmarks 1.0.0 (1667), 1.0.1 (1754) and 1.0.2 (1787). The full track needs a GPU. [docs/sites.md](docs/sites.md) covers workstations, Slurm
+model of benchmarks 1.0.0 (1667), 1.0.1 (1754), 1.0.2 (1787) and 1.1.0 (2174). The full track needs a GPU. [docs/sites.md](docs/sites.md) covers workstations, Slurm
 clusters and the container image.
 
 ## How it works
@@ -180,11 +185,13 @@ a security game ([threat model](docs/threat-model.md)):
    detectors, rejection rates and AUROC, with the spike rates and synaptic operations of the
    evaluated model.
 
-The benchmark has two tracks. The **lite** track runs on N-MNIST with a network small enough
+The benchmark has three tracks. The **lite** track runs on N-MNIST with a network small enough
 for a CPU, and GitHub Actions reruns every lite result on a CPU after merge to verify it. The
 lite results of benchmark 1.0 ran on a GPU. The **full** track runs the papers' networks on
 DVS128 Gesture and CIFAR10-DVS on GPUs, and its results are self-reported until a group from
-another organization reproduces them ([docs/verifying.md](docs/verifying.md)). Models and frames are cached by content, so cells that
+another organization reproduces them ([docs/verifying.md](docs/verifying.md)). The **clean-label**
+track runs the clean-label attacks, SIG and Narcissus, against every defense on all three
+datasets, on GPUs, and is verified like the full track. Models and frames are cached by content, so cells that
 share a model train it once.
 
 ## Contributing
@@ -194,7 +201,7 @@ to the core, and the contract tests cover it automatically.
 
 ```bash
 uv run sbb test --plugin <name>                                   # contract tests on synthetic data
-uv run sbb run benchmarks/v1.0.yaml --attack <name> --site <profile>
+uv run sbb run benchmarks/v1.1.yaml --attack <name> --site <profile>
 uv run sbb bundle --plugin <name>                                 # manifest of your results
 ```
 

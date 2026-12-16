@@ -7,6 +7,7 @@ import torch
 import torch.nn.utils.prune
 from torch.utils.data import DataLoader
 
+from sbb.attacks import frame_triggers
 from sbb.attacks.frame_triggers import FlashTrigger
 from sbb.attacks.labels import DirtyLabel
 from sbb.attacks.no_attack import NoAttack
@@ -33,6 +34,7 @@ from sbb.data.module import DataModule
 from sbb.data.poison import Budget, PoisonSet
 from sbb.models.checkpoint import load_checkpoint
 from sbb.models.snn import SNNModel, build_model
+from sbb.utils.storage import ArtifactCache, LocalStore
 from tests.cards import attack_card, defense_card
 from tests.conftest import SCENARIO, make_cell, run_in_fresh_caches
 from tests.contracts.test_plugins import check_attack, check_defense
@@ -79,6 +81,32 @@ def test_snn_baselines_keep_their_choice_through_the_cache(game: Game, defense: 
     again = game.run(make_cell("static_patch", defense))
     assert first.outcome == again.outcome == "ok", first.reason
     assert first.metrics == again.metrics
+
+
+def test_narcissus_fits_once_and_a_restored_fit_computes_the_same_cell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Every Narcissus fit trains a surrogate. The Game stores the first fit and restores it.
+    fits: list[int] = []
+    train = frame_triggers.train_surrogate
+    monkeypatch.setattr(frame_triggers, "train_surrogate", lambda v: fits.append(1) or train(v))
+    cpu = torch.device("cpu")
+
+    def game(name: str) -> Game:
+        return Game(ArtifactCache(LocalStore(tmp_path / name)), cpu, tmp_path / "data")
+
+    shared = game("shared")
+    first = shared.run(make_cell("narcissus", "no_defense"))
+    restored = shared.run(make_cell("narcissus", "fine_tuning"))
+    budget = SCENARIO.budget.model_copy(update={"poison_rate": 0.0})
+    unpoisoned = SCENARIO.model_copy(update={"budget": budget})
+    control = shared.run(make_cell("narcissus", "no_defense", scenario=unpoisoned))
+    assert len(fits) == 1, "the later cells and the control restore the first fit"
+    assert len({r.artifacts["trigger"] for r in (first, restored, control)}) == 1
+    fresh = game("fresh").run(make_cell("narcissus", "fine_tuning"))
+    assert len(fits) == 2
+    assert restored.outcome == fresh.outcome == "ok", restored.reason
+    assert restored.metrics == fresh.metrics and restored.artifacts == fresh.artifacts
 
 
 def test_same_seed_gives_identical_results(tmp_path: Path) -> None:

@@ -44,7 +44,7 @@ Out of scope until v5: federated learning, ANN-to-SNN conversion, static-image d
 | Defender pool | Clean training samples reserved before the attack. The attacker cannot modify them. |
 | Zoo | Cached clean and backdoored models, published on Hugging Face. |
 | Benchmark spec | Versioned YAML with datasets, splits, scenarios, battery, seeds, tracks and tolerances. |
-| Track | `lite` (CPU, verified on GitHub runners) or `full` (GPU, verified by independent reproduction). A track can name methods `gpu_only`: their cells keep the track's scenarios but are full-track cells (benchmark 1.0.2, `sneaky_dynamic` on N-MNIST). |
+| Track | `lite` (CPU, verified on GitHub runners), `full` (GPU, verified by independent reproduction) or `clean_label` (clean-label attacks only, GPU, verified like `full`). A track can name methods `gpu_only`: their cells keep the track's scenarios but are full-track cells (benchmark 1.0.2, `sneaky_dynamic` on N-MNIST). |
 | Site | A compute environment, described by a SiteProfile kept outside the repository. |
 | Status | `self-reported`, `reproduced`, `disputed`, `not-applicable` or `failed`. Computed, never set by hand. |
 
@@ -68,6 +68,7 @@ Each cell is a security game. The harness plays the challenger:
 Scenario kinds:
 
 - `data_poisoning`: modifies up to `poison_rate x |train|` samples outside the defender pool. Labels may change (dirty-label) or not (clean-label). The victim trains.
+  A clean-label scenario sets `poison_rate` to half of the target class outside the defender pool, computed by `clean_label_poison_rate`. It stays a fraction of the train set like every budget. For target 0 that is 2813 samples on N-MNIST, 46 on DVS128 Gesture and 427 on CIFAR10-DVS.
 - `training_control`: controls training (loss, schedule, neuron hyperparameters) for the scenario architecture and returns weights.
 - `supply_chain`: receives a clean trained model from the zoo, modifies its weights, returns weights. Neuron parameters can change only where they are weights, such as the trainable time constant of PLIF neurons. The victim is stored as a state dict and rebuilt from the scenario's `ArchSpec`.
 - `federated` (v5): controls k of n clients.
@@ -813,6 +814,7 @@ class SNNModel(nn.Module):           # one concrete wrapper around a net mapping
     def forward(self, x: torch.Tensor) -> torch.Tensor: ...
     def steps(self, x: torch.Tensor) -> torch.Tensor: ...   # the output [T, B, K] before the mean
     def reset(self) -> None: ...
+    def surrogate_eval(self) -> "SNNModel": ...   # eval mode, neurons in train mode, frozen: input gradients
     def named_neurons(self) -> Iterator[tuple[str, nn.Module]]: ...
     def probe(self, layer: str, kind: Literal["spikes", "membrane"],
               detach: bool = True) -> "Probe": ...   # detach False keeps the autograd graph
@@ -852,7 +854,7 @@ class ArtifactStore(ABC):
     @abstractmethod
     def put(self, key: str, path: Path) -> None: ...
 
-class LocalStore(ArtifactStore): ...                  # <cache_dir>/<key>/
+class LocalStore(ArtifactStore): ...                  # <cache_dir>/<key>/, an empty folder counts as missing
 class HubStore(ArtifactStore): ...                    # repo_id, repo_type, revision. Read-only unless a token is configured
 
 class ArtifactCache:
@@ -872,8 +874,8 @@ class AttackerView:
     rng: np.random.Generator               # always
     train_set: TrainSetView                # always, the clean split. Subset if knowledge.data == "partial"
     arch: ArchSpec                         # only if knowledge.architecture == "known" or kind needs it
-    trainer: Trainer                       # training_control, supply_chain
-    clean_model: SNNModel                  # supply_chain (a copy of the zoo model)
+    trainer: Trainer                       # training_control, supply_chain, data_poisoning with arch known (its own surrogate)
+    clean_model: SNNModel                  # supply_chain, a copy of the zoo model
     def poisoned_loader(self, poison: PoisonSet, batch_size: int, shuffle: bool = True) -> DataLoader: ...
 
 class Attack(ABC):
@@ -889,7 +891,10 @@ class Trigger(ABC):                        # trigger_domain raw_events
     def apply(self, sample: EventSample, rng: np.random.Generator) -> EventSample: ...
 
 class FrameTrigger(ABC):                   # trigger_domain frames
+    cache_fit: ClassVar[bool] = False                       # the Game fits it once per recipe
     def fit(self, view: AttackerView) -> None: ...          # optional, learned or data-dependent
+    def state(self) -> dict[str, Tensor]: ...               # what fit learned, if cache_fit
+    def load_state(self, state: dict[str, Tensor]) -> None: ...  # restore it, fit then does nothing
     def learned(self) -> nn.Module | None: ...              # a model attack's learned part
     @abstractmethod
     def apply(self, frames: torch.Tensor, rng: np.random.Generator) -> torch.Tensor: ...  # [T, P, H, W]
@@ -932,11 +937,12 @@ class StaticPatch(PoisoningAttack):
 
 `no_attack` is a `PoisoningAttack` that selects nothing and whose trigger is the identity. Its cells give the clean reference and the natural ASR.
 
-`Attack.trigger` is a `Trigger` or a `FrameTrigger`, as the card's `trigger_domain` says, and the Game builds the triggered test set from it. `PoisoningAttack.poison` selects the samples before it calls `trigger.fit`, so fitting a trigger does not change which samples are poisoned. It applies a raw-event trigger itself and attaches a frame trigger to the `PoisonSet`. A model attack's trigger must not change in `make_model`, which the contract test checks. The shared parts are:
+`Attack.trigger` is a `Trigger` or a `FrameTrigger`, as the card's `trigger_domain` says, and the Game builds the triggered test set from it. `PoisoningAttack.poison` selects the samples before it calls `trigger.fit`, so fitting a trigger does not change which samples are poisoned. A frame trigger whose fit is costly sets `cache_fit` (maintainer decision of 2026-12-15, for Narcissus, whose fit trains a whole surrogate). The Game then fits it once before `poison` and stores `state()` as the cell's `trigger` artifact, keyed by the data, the target, the defender pool, the attack and the recipe, but not the poison rate or the validity budget. Later cells, a control with no poisoned sample, and a verifier with the zoo restore it with `load_state`, after which `fit` does nothing, so they apply the trigger the victim learned on any hardware. Such a fit must not see the poison rate, nor draw from `view.rng`'s own stream (a child stream is fine), since a restored fit skips those draws: fitted or restored, the cell computes the same numbers. It applies a raw-event trigger itself and attaches a frame trigger to the `PoisonSet`. A model attack's trigger must not change in `make_model`, which the contract test checks. The shared parts are:
 
 - Raw-event triggers in `sbb.attacks.triggers`: `IdentityTrigger`, `PatchTrigger`.
 - Frame triggers in `sbb.attacks.frame_triggers`, ports of the official code: `FramePatchTrigger`, `MovingPatchTrigger` and `SmartPatchTrigger` (Sneaky Spikes), `FlashTrigger` (Flashy Backdoor). `SmartPatchTrigger.fit` picks its cell, polarity mode and random walk once from the train split, and the test inputs get the same trigger. The official code draws them again from the test set. The walk comes from a child of the view's generator, so like the official walk it depends on the seed and not on the poison rate.
 - Temporal triggers in `sbb.attacks.temporal_triggers`, from the T-Backdoor paper's equations: `RateTrigger`, `LatencyTrigger`, `JitterTrigger`.
+- Frame triggers of the sbb variants of ANN attacks, also in `sbb.attacks.frame_triggers`: `BlendTrigger` and `PatchesTrigger` (Qi et al.), `SigTrigger` (SIG) and `NarcissusTrigger` (Narcissus). SIG and Narcissus add a perturbation scaled by each sample's peak count, clipped at zero events (`add_peak_scaled`). `NarcissusTrigger.fit` trains its own surrogate with the `trainer`, which a data-poisoning attack that knows the architecture gets, and optimizes its noise on it. The surrogate draws from a forked torch stream seeded from `view.rng`, so its initialization differs from the victim's and the Game's global stream is left as it was.
 - Selectors: `RandomSelector(include_target=False)`, which skips the target class unless replications of the papers ask otherwise, and `TargetClassSelector` for clean-label attacks. Label policies: `CleanLabel`, `DirtyLabel`.
 
 A local parity check compared every trigger with the official functions on random count frames. The smart trigger ran its own `fit` and `apply` with the official random stream, so its cell, mode and walk matched too. The only differences are refusals: sbb rejects a moving square that would leave the frame. The official code clips a square that leaves on the right, and paints nothing, or wraps around, for one that starts left of the frame.
@@ -1074,7 +1080,7 @@ class Scenario(BaseModel, frozen=True):
 
 class Cell(BaseModel, frozen=True):
     benchmark_version: str
-    track: Literal["lite", "full", "replication"]
+    track: Literal["lite", "full", "clean_label", "replication"]
     scenario: Scenario
     attack: str
     attack_version: str
@@ -1149,7 +1155,7 @@ class BenchmarkSpec(BaseModel):
     benchmark: str = "sbb"
     version: str
     scenarios: dict[str, Scenario]
-    tracks: dict[Literal["lite", "full"], TrackSpec]
+    tracks: dict[Literal["lite", "full", "clean_label"], TrackSpec]
     battery: Battery
     tolerance: Tolerance = Tolerance()
 
@@ -1157,6 +1163,7 @@ class Planner:
     def __init__(self, spec: BenchmarkSpec) -> None: ...
     def cells(self, track: str | None = None, attack: str | None = None,
               defense: str | None = None) -> list[Cell]: ...      # includes N/A cells, the Game reports them
+                                                                  # clean_label keeps the attacks of clean-label cards
     def pending(self, cells: Sequence[Cell], store: "ResultStore") -> list[Cell]: ...
 
 class SiteProfile(BaseModel):
@@ -1485,7 +1492,7 @@ There are two separate guarantees.
 Statuses are computed by `VerificationPolicy` from CellResults and Verification records. Nobody sets them by hand.
 
 - **Lite track.** After a pull request is merged, the `verify-lite` workflow reruns every lite result that no verify-lite record covers (`sbb unverified`) on GitHub-hosted runners, with the reviewed code from `main`. A match within `lite_pp` makes the cell `reproduced`. This costs nothing: standard runners are free for public repositories. `lite_pp` is 10.0 in benchmark 1.0 (user decision of 2026-11-25) and 3.0, the replication tolerance, in benchmark 0.9 (user decision of 2026-10-24). The lite results come from GH200 GPUs and verify-lite reruns them on GitHub CPUs, where defenses that make discrete choices (fine-pruning's neuron ranking, ANP's masks, TMPBD's p-value) flip on small float differences. At 3.0, 31 lite results of benchmark 1.0 were disputed. At 10.0, 12 still are, where a defense's discrete choice moves a metric by up to 88 points. Producing the lite results on GitHub runners, the verifiers' kind of machine, would close the gap.
-- **Full track.** A cell becomes `reproduced` when at least one independent Verification matches within tolerance. Independent means the verifier's organization differs from the submitter's. Maintainers decide in doubtful cases.
+- **Full track.** The `clean_label` track follows the same rules. A cell becomes `reproduced` when at least one independent Verification matches within tolerance. Independent means the verifier's organization differs from the submitter's. Maintainers decide in doubtful cases.
 - **Disputes.** A cell is `disputed` while it has at least as many independent mismatches as matches.
 - **Spot checks.** Verifiers do not rerun everything. `VerificationPolicy.sample` picks k = 3 random full-track cells per submission **[DECIDE]**, seeded by the manifest hash so anyone can recompute the choice. If half the cells of a submission were wrong, three random checks would catch it 87.5% of the time. Defense cells are cheap to check because they rerun on pinned zoo checkpoints. Attack cells and in-training defense cells need retraining.
 - **Reciprocity.** Submitting a full-track method commits the submitter to verify k cells of another submission, assigned by the maintainers.
@@ -1581,7 +1588,7 @@ Rule for sbb variants (2026-10-23) **[DECIDE]**: an ANN attack carried over to e
 | C | SCALE-UP, TeCo, IBD-PSC | inference | `InputDefense`. SCALE-UP scales the event rate (ICLR 2023), TeCo uses corruptions of events (CVPR 2023), IBD-PSC scales parameters (ICML 2024) | none (section 12) | [FILL] |
 | C | DBD, ASD | in_training | `TrainingDefense` through `TrainerHooks`: DBD (ICLR 2022) needs self-supervised pretraining on events, ASD (CVPR 2023) splits the data adaptively | none (section 12) | [FILL] |
 | C | Fewer time steps, threshold recalibration | post_training | sbb SNN-native baselines (`fewer_steps`, `threshold_recalibration`). A `ModelDefense` that keeps the first k time steps at inference, or scales every firing threshold by one factor, each chosen on the defender pool as the strongest setting whose clean accuracy stays within `max_drop` (0.03). Both store their state like NDSBM's extra state | none | none |
-| D | SIG, Narcissus as events | data_poisoning, clean-label | sbb variants with `TargetClassSelector` and `CleanLabel`: a periodic temporal signal (SIG, Barni et al., ICIP 2019), a trigger optimized on the target class (Narcissus, Zeng et al., CCS 2023) | none (sbb variants) | [FILL] |
+| D | SIG, Narcissus as events | data_poisoning, clean-label | sbb variants with `TargetClassSelector` and `CleanLabel`: a periodic temporal signal (SIG, Barni et al., ICIP 2019, `sig`: `SigTrigger` runs SIG's sinusoid over the T frames instead of the image columns, in the frames domain like the other ANN ports), a trigger optimized on the target class (Narcissus, Zeng et al., CCS 2023, `narcissus`: `NarcissusTrigger`, one noise over the frames optimized on the attacker's own surrogate) | none (sbb variants) | SIG: none official, BackdoorBench as reference (no standard license). Narcissus: github.com/reds-lab/Narcissus (MIT) |
 | E | Neuron-parameter tampering | supply_chain | sbb variant: changes thresholds, leak or reset of the clean model. Needs neuron parameters stored with the model | none (sbb variant) | none |
 | E | NeuroAttack, TBT, handcrafted backdoors | supply_chain | `ModelAttack` on weight bits or weights: NeuroAttack (Venceslai et al., IJCNN 2020), TBT (Rakin et al., CVPR 2020), handcrafted (Hong et al., NeurIPS 2022) | [FILL] | [FILL] |
 | E | Learning-rule poisoning | data_poisoning | Jin et al. 2024, attacks on learning rules other than surrogate gradients. Needs those rules in the `Trainer` | [FILL] | [FILL] |
@@ -1728,14 +1735,16 @@ Order (2026-10-23): clean-label attacks first, because they need no core change 
 
 #### v3: clean-label attacks
 
+Released as sbb 3.0.0 with benchmark 1.1.0 (`docs/releases/3.0.0.md`), the last release the maintainers plan (maintainer decision of 2026-12-16).
+
 Goal: measure whether the defenses of v1 and v2, built and tuned against dirty-label poisoning, still hold when every poisoned label is correct.
 
 Tasks, in order:
 
 1. Independent verification of benchmark 1.0 (moved from v2 task 4, user decision of 2026-11-26). The colleague at another institution spot-checks the 10 manifests of `results/manifests/` with the release of the results (tag v2.0.0), as `docs/verifying.md` describes, and opens a pull request with the records under `verifications/`. It needs no code, so it runs next to the other tasks. The release notes of the version that publishes the records name the group **[FILL]**.
-2. Group D ports (section 12): the maintainers' temporal clean-label poisoning (moved here from group B, once published), and event variants of SIG and Narcissus. They use `TargetClassSelector` and `CleanLabel` from v1, so the core does not change.
-3. Clean-label budget. The Budget stays a fraction of the train set (3.2). Default **[DECIDE]**: half of the target class outside the defender pool.
-4. A clean-label scenario in the next benchmark version, run against the whole defense battery. The site filters by label policy.
+2. Group D ports (section 12): the maintainers' temporal clean-label poisoning (moved here from group B, once published), and event variants of SIG and Narcissus. They use `TargetClassSelector` and `CleanLabel` from v1, so the core does not change. v3 build (2026-11-26): `sig` 1.0.0 and `narcissus` 1.0.0, sbb variants with their cards. The temporal clean-label poisoning is left out of sbb 3.0.0 (maintainer decision of 2026-12-15). Narcissus needs a surrogate model to optimize its trigger, and a data-poisoning attacker gets neither a Trainer nor a model (6.5). The first build gave it a copy of the scenario's clean model (maintainer decision of 2026-11-26). A control run on N-MNIST with no poisoned sample showed why that fails: Narcissus reached 91.6, 91.6 and 100 % ASR on the three seeds, SIG 0 %. The clean model shares the victim's split, recipe, seed and initial weights, so the noise worked as a white-box adversarial perturbation, not as a backdoor. Accepted for 6.5 instead (maintainer decision of 2026-11-27), closer to the paper, whose surrogate is not the victim: a `data_poisoning` attack whose card declares `architecture: known` gets the `trainer`, and `clean_model` stays with supply-chain attacks. `narcissus` 1.1.0 trains its own surrogate from its own initialization on the clean split. `poison` runs in every cell, since the PoisonSet is not cached, so every Narcissus cell trains the surrogate again, about 2 to 3 minutes on a GPU for N-MNIST. Caching the PoisonSet with the fitted trigger state removes that cost. Its control fell to 0.0, 40.5 and 0.0 % ASR, so `narcissus` 1.2.0 (maintainer decision of 2026-11-27) applied the noise to test inputs at the strength of the poisoned samples instead of the official 3 times. That made things worse: the control still reached 1.0, 23.3 and 3.7 %, the undefended victims only 55.5, 76.3 and 43.2 % (100 % at 3 times), and STRIP stopped detecting it (AUROC 0.42 to 0.62, 0.997 to 1.000 at 3 times). `narcissus` 1.3.0 returns to the official 3 times (maintainer decision of 2026-11-27), and its card states the control. Narcissus first stayed out of every benchmark (maintainer decision of 2026-11-27): on SNNs the port needs a surrogate trained like the victim and the 3 times magnification, and with no poisoned sample its noise alone already reaches up to 40.5 % ASR, so it is not the published clean-label attack. It joins the clean-label track of benchmark 1.1 after all (maintainer decision of 2026-12-15), with a control run with no poisoned sample on each dataset, reported in its card and the paper but not a benchmark cell, so the reader sees how much of its ASR the noise reaches alone. `narcissus` 1.4.0 seeds its surrogate from a child stream of the cell's RNG, so the control fits the same noise as the poisoned cells (up to 1.3.0 the seed changed with the number of poisoned samples). Its N-MNIST development runs (3 seeds, 1.1.0, which behaves like 1.3.0) are its report: 100 % ASR undefended, at least 96 % against 11 of the 14 defenses, 0 to 9 % under STRIP and STRIP per time step, which detect it on every seed (AUROC 0.997 to 1.000), and 0.0, 33.4 and 92.5 % under NDSBM, which also drops the clean accuracy to 19 to 29 %.
+3. Clean-label budget. The Budget stays a fraction of the train set (3.2). Default **[DECIDE]**: half of the target class outside the defender pool. v3 build (2026-11-27): `clean_label_poison_rate` in `sbb.data.splits` gives that rate from the labels, the split and the pool fraction. The pool is class-stratified, so the count does not depend on the seed. The development runs used 0.045 on N-MNIST, 2700 samples instead of 2813.
+4. A clean-label scenario in the next benchmark version, run against the whole defense battery. The site filters by label policy. v3 build (2026-11-27): a third track, `clean_label` (maintainer decision of 2026-11-27, chosen over an exclude list and over a label policy on the scenario). The Planner keeps there only the attacks whose card declares `labels: clean`, `no_attack` included, and the lite and full tracks exclude the clean-label attacks. Verification treats it as a full track. The site's Labels menu (dirty, clean) picks among the scenarios of a dataset and model, from the `labels` field the builder derives from the track. `benchmarks/v1.1.yaml` (benchmark 1.1.0) is benchmark 1.0 plus the `clean_label` track on N-MNIST, DVS128 Gesture and CIFAR10-DVS (maintainer decision of 2026-11-27), with `sig` and the budgets of 3.2. Its lite and full cells are those of 1.0, for `sbb carry-over`. The 270 clean-label cells have no N/A cell and cost about 41 GPU hours, scaled from the 1.0 durations and the N-MNIST development runs: N-MNIST 2.5, DVS128 Gesture 13, CIFAR10-DVS 25. They ran at 3 pp (37.1 GPU hours) and CIFAR10-DVS seed 0 failed the attack check (4.3 pp). Benchmark 1.1 became benchmark 1.0.2 plus the `clean_label` track with `sig` and `narcissus` (maintainer decision of 2026-12-15), at 10 pp like every scenario since 1.0.1. Of its 2295 cells, `sbb carry-over` takes 1890 from 1.0.2 and 255 from the 3 pp run, and 150 run: the 135 Narcissus cells and the 15 SIG cells of CIFAR10-DVS seed 0. The estimate was 60 to 90 GPU hours with a surrogate trained in every Narcissus cell. Since the Game fits the noise once per seed and stores it (6.5), they took 28 GPU hours.
 
 Definition of done:
 
@@ -1744,6 +1753,8 @@ Definition of done:
 - `sbb plan` lists the clean-label cells with N/A reasons.
 
 #### v4: architectures and datasets
+
+Not planned: development ends with sbb 3.0.0 (maintainer decision of 2026-12-16). The tasks stay as a record for anyone who continues the benchmark.
 
 Goal: test whether the results hold across network families, neuron models and sensors. The full track keeps its networks (D6), so its results stay comparable with the literature. New networks run in a separate architecture track.
 
@@ -1762,6 +1773,8 @@ Definition of done:
 - `sbb plan` lists the architecture-track cells with N/A reasons.
 
 #### v5: extensions
+
+Not planned, as v4.
 
 - Federated scenario kind with server-side defenses.
 - ANN-to-SNN conversion track.

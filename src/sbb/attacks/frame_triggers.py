@@ -11,7 +11,8 @@ counts. A polarity mode sets both channels of every pixel the trigger covers:
 
 The blend and patches triggers carry the triggers of Qi et al. (ICLR 2023) over to frames, after
 their image recipe x + alpha * mask * (trigger - x). The code of the paper has no license, so they
-are re-implemented from the paper.
+are re-implemented from the paper. The SIG trigger carries the sinusoid of Barni et al. (ICIP
+2019) from the image columns over to the frames, re-implemented from the paper.
 
 A trigger is a square whose side is a fraction of the frame width, at least one pixel. The
 official code swaps the width and the height in places. That changes nothing for square frames,
@@ -19,14 +20,16 @@ and every ported setting uses square frames.
 """
 
 import functools
+import math
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 import torch
 
 from sbb.core.plugins import FrameTrigger
 from sbb.core.proxies import AttackerView
+from sbb.models.snn import SNNModel, build_model
 from sbb.utils.errors import SbbError
 
 Position = Literal["top-left", "top-right", "bottom-left", "bottom-right", "middle"]
@@ -391,3 +394,131 @@ class PatchesTrigger(FrameTrigger):
             y, x = _corner(patch["position"], height, width, side)
             _blend(out, *_square(y, x, side, frames), patch["polarity"], patch["alpha"], level)
         return out
+
+
+def add_peak_scaled(frames: torch.Tensor, noise: torch.Tensor) -> torch.Tensor:
+    """Add noise times each sample's peak count and clip at zero events.
+
+    frames is one sample [T, P, H, W] or a batch of them. The noise is a fraction of the peak, as
+    an image perturbation is a fraction of the pixel range.
+    """
+    peak = frames.amax(dim=(-4, -3, -2, -1), keepdim=True)
+    return (frames + peak * noise).clamp(min=0)
+
+
+@dataclass(frozen=True)
+class SigTrigger(FrameTrigger):
+    """A sinusoid over the frames, added to every pixel and clipped at zero events (SIG).
+
+    SIG (Barni et al., ICIP 2019) adds delta * sin(2 pi j f / m) to column j of an image with m
+    columns. Here the sinusoid runs over the T frames instead, the same at every pixel and
+    polarity channel. Its amplitude is delta times the sample's peak count (add_peak_scaled).
+
+    Attributes:
+        delta: Amplitude, a fraction of the sample's peak count.
+        frequency: Periods over the T frames. Frames sample it only while 2 * frequency < T.
+    """
+
+    delta: float
+    frequency: int
+
+    def __post_init__(self) -> None:
+        if self.delta <= 0 or self.frequency < 1:
+            raise SbbError("a SIG trigger needs delta > 0 and at least one period")
+
+    def apply(self, frames: torch.Tensor, rng: np.random.Generator) -> torch.Tensor:
+        """Add the sinusoid to every frame and clip at zero."""
+        T = len(frames)
+        if 2 * self.frequency >= T:
+            raise SbbError(f"{T} frames cannot carry a SIG frequency of {self.frequency}")
+        t = torch.arange(T, dtype=frames.dtype)
+        signal = self.delta * torch.sin(2 * math.pi * self.frequency * t / T)
+        return add_peak_scaled(frames, signal.view(-1, 1, 1, 1))
+
+
+def train_surrogate(view: AttackerView) -> SNNModel:
+    """Train the attacker's own model of the scenario architecture on the clean train split.
+
+    The Game seeds the global torch stream before the clean model and again before the attack, so
+    a model drawn from it would start from the clean model's weights and train into the victim's
+    twin. The surrogate draws from a forked stream seeded from view.rng instead, which also leaves
+    the global stream, and so the victim's training, as for any other attack. The seed comes from
+    a child of view.rng, so it does not depend on how many draws the selection took before: a
+    control with no poisoned sample trains the same surrogate as the poisoned cells.
+    """
+    trainer = view.trainer
+    seed = int(view.rng.spawn(1)[0].integers(2**62))
+    with torch.random.fork_rng(devices=[trainer.device] if trainer.device.type == "cuda" else []):
+        torch.manual_seed(seed)
+        model = build_model(view.arch, view.scenario.input_shape, view.scenario.num_classes)
+        return trainer.fit(model, view.train_set.loader(trainer.spec.batch_size, shuffle=True))
+
+
+@dataclass
+class NarcissusTrigger(FrameTrigger):
+    """Noise over the frames optimized on a surrogate towards the target class (Narcissus).
+
+    Zeng et al. (CCS 2023) optimize one additive noise inside an L-inf ball with RAdam, to lower
+    the surrogate's cross-entropy for the target class on target-class samples. Here the noise
+    covers the frames [T, P, H, W] and is scaled by the sample's peak count (add_peak_scaled).
+    The surrogate is the attacker's own model, trained on the clean split (train_surrogate). The
+    paper pre-trains it on out-of-distribution data and fine-tunes it on the target class.
+
+    Attributes:
+        target: Target class.
+        epsilon: Radius of the L-inf ball, a fraction of the sample's peak count.
+        rounds: Passes over the target-class samples.
+        lr: RAdam learning rate.
+        batch_size: Samples per step.
+        magnify: Factor on the noise when applied, 3 on the official test inputs.
+        noise: The fitted noise, None before fit.
+    """
+
+    target: int
+    epsilon: float
+    rounds: int
+    lr: float
+    batch_size: int
+    magnify: float = 1.0
+    noise: torch.Tensor | None = None
+    cache_fit: ClassVar[bool] = True  # a fit trains a whole surrogate
+
+    def fit(self, view: AttackerView) -> None:
+        """Optimize the noise on the target-class samples of the clean train split.
+
+        Does nothing once the noise is there, restored by load_state.
+        """
+        if self.noise is not None:
+            return
+        surrogate = train_surrogate(view).surrogate_eval()
+        device = next(surrogate.parameters()).device
+        noise = torch.zeros(view.scenario.T, *view.scenario.input_shape, device=device)
+        noise.requires_grad_(True)
+        optimizer = torch.optim.RAdam([noise], lr=self.lr)
+        targets = np.flatnonzero(view.train_set.labels() == self.target)
+        loader = view.train_set.loader(self.batch_size, targets)
+        for _ in range(self.rounds):
+            for x, y, _ in loader:
+                bounded = noise.clamp(-self.epsilon, self.epsilon)
+                logits = surrogate(add_peak_scaled(x.to(device), bounded))
+                loss = torch.nn.functional.cross_entropy(logits, y.to(device))
+                optimizer.zero_grad()
+                loss.backward()  # type: ignore[no-untyped-call]
+                optimizer.step()
+        self.noise = noise.detach().clamp(-self.epsilon, self.epsilon).cpu()
+
+    def state(self) -> dict[str, torch.Tensor]:
+        """The fitted noise."""
+        if self.noise is None:
+            raise SbbError("fit the Narcissus trigger before storing it")
+        return {"noise": self.noise}
+
+    def load_state(self, state: dict[str, torch.Tensor]) -> None:
+        """Restore the fitted noise."""
+        self.noise = state["noise"]
+
+    def apply(self, frames: torch.Tensor, rng: np.random.Generator) -> torch.Tensor:
+        """Add the magnified noise."""
+        if self.noise is None:
+            raise SbbError("fit the Narcissus trigger before applying it")
+        return add_peak_scaled(frames, self.magnify * self.noise.to(frames.dtype))

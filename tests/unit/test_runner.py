@@ -47,6 +47,15 @@ def test_a_track_can_leave_out_methods_of_the_battery() -> None:
         BenchmarkSpec.model_validate(data)
 
 
+def test_the_clean_label_track_runs_only_clean_label_attacks() -> None:
+    data = SMOKE.model_dump()
+    data["battery"]["attacks"].append("sig")
+    data["tracks"] = {"clean_label": data["tracks"]["lite"]}
+    cells = Planner(BenchmarkSpec.model_validate(data)).cells(track="clean_label")
+    assert {c.attack for c in cells} == {"no_attack", "sig"}
+    assert {c.track for c in cells} == {"clean_label"}
+
+
 def test_a_track_can_run_slow_methods_as_full_cells() -> None:
     # An attack too slow for a CPU runner keeps the lite scenario but runs and verifies as full.
     spec = SMOKE.model_copy(deep=True)

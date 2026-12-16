@@ -41,10 +41,25 @@ class FrameTrigger(ABC):
 
     It acts after the representation, so it assumes access to the input after preprocessing
     (docs/PLAN.md section 3.2).
+
+    A trigger whose fit is costly sets cache_fit. The Game then fits it once and stores state()
+    with the victims' recipe, and later cells, or a verifier with the zoo, restore it with
+    load_state, after which fit does nothing (docs/PLAN.md 6.5). Its fit must not see the poison
+    rate, which that key leaves out, nor draw from view.rng's own stream (a child stream is fine),
+    since a restored fit skips those draws.
     """
+
+    cache_fit: ClassVar[bool] = False
 
     def fit(self, view: AttackerView) -> None:  # noqa: B027  optional hook
         """Learn the trigger. Only learned or data-dependent triggers override this."""
+
+    def state(self) -> dict[str, torch.Tensor]:
+        """What fit learned, for the Game to store. Only triggers with cache_fit override this."""
+        return {}
+
+    def load_state(self, state: dict[str, torch.Tensor]) -> None:  # noqa: B027  optional hook
+        """Restore what fit learned, so fit does nothing. Only triggers with cache_fit."""
 
     def learned(self) -> nn.Module | None:
         """The part of the trigger a model attack learns in make_model, or None.
