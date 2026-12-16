@@ -168,7 +168,7 @@ skipped, so a run resumes where it stopped. The published results are in `result
 `uv run sbb site build` without `--results` builds the leaderboard from them. The trained models of the published results are on the Hugging Face Hub
 ([sbb-zoo/checkpoints](https://huggingface.co/sbb-zoo/checkpoints)): `uv run sbb zoo pull 1.0.1`
 copies them into your cache, so defenses rerun on exactly those models. The zoo holds every
-model of benchmarks 1.0.0 (1667), 1.0.1 (1754) and 1.0.2 (1787). The full track needs a GPU. [docs/sites.md](docs/sites.md) covers workstations, Slurm
+model of benchmarks 1.0.0 (1667), 1.0.1 (1754), 1.0.2 (1787) and 1.1.0 (2174). The full track needs a GPU. [docs/sites.md](docs/sites.md) covers workstations, Slurm
 clusters and the container image.
 
 ## How it works

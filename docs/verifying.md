@@ -89,7 +89,7 @@ fails, the error says which files to fetch by hand and where to put them.
     sbb zoo pull <benchmark version> --site site.yaml
     ```
 
-    The zoo holds every model of benchmarks 1.0.0 (1667), 1.0.1 (1754) and 1.0.2 (1787). The
+    The zoo holds every model of benchmarks 1.0.0 (1667), 1.0.1 (1754), 1.0.2 (1787) and 1.1.0 (2174). The
     manifests of 1.0 pin no models.
 
 2. Let the tool pick the cells. The choice is seeded by the bundle id, so anyone gets the same
