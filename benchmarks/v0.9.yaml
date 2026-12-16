@@ -1,5 +1,5 @@
 # The v1 benchmark (public alpha). Lite runs on a CPU and is verified on GitHub runners, full
-# needs a GPU and is self-reported until v2. docs/PLAN.md 13.3 and 13.6.
+# needs a GPU and is self-reported until v2. docs/releases/1.0.0.md.
 benchmark: sbb
 version: 0.9.0
 scenarios:

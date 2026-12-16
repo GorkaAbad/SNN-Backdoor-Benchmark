@@ -1,4 +1,4 @@
-"""Statistics of a metric over the seeds of a cell (docs/PLAN.md 13.4, task 5)."""
+"""Statistics of a metric over the seeds of a cell (docs/PLAN.md section 8)."""
 
 import math
 from collections.abc import Sequence

@@ -9,7 +9,7 @@
 # carry-over takes the ok and N/A results of 1.0.0 and only those 105 cells run again. The 1.0
 # header follows.
 #
-# Benchmark 1.0, frozen with sbb 2.0.0 (docs/PLAN.md 13.4, task 10). Lite runs on a CPU and is
+# Benchmark 1.0, frozen with sbb 2.0.0 (docs/releases/2.0.0.md). Lite runs on a CPU and is
 # verified on GitHub runners. Full needs a GPU, and independent groups spot-check it. The
 # scenarios and tracks are those of 0.9. The battery is the full matrix: every attack against
 # every defense, the N/A cells reported as such.

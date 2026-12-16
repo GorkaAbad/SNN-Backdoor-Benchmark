@@ -1,16 +1,13 @@
 # SNN Backdoor Benchmark: design and implementation plan
 
-Working name: `sbb` (placeholder, see section 16). Scope: versions v0 to v5. Last updated: 2026-11-25.
+Package `sbb`. Describes sbb 3.0.0 with benchmark 1.1.0, the last release. Last updated: 2026-12-16.
 
 ## 0. How to use this document
 
-This document is the single source of truth for the project. It is written for the maintainers.
+This document describes the design of sbb as it is. It is written for maintainers and contributors.
 
-- Build version by version (section 13). Do not start a version before the definition of done of the previous one passes.
 - The interfaces in section 6 are contracts. If one has to change, update this document first, in the same pull request.
-- Items marked **[DECIDE]** are open decisions. Use the stated default until a maintainer changes it.
-- Items marked **[FILL]** need information from the maintainers (URLs, table numbers, names). Leave a TODO and continue.
-- Every section but the roadmap (13) says what holds now. How it came to be is in section 13, in `docs/releases/` and in the git history.
+- How the design came to be is in `docs/releases/`, in the git history, and in the roadmap that this document held up to tag `v3.0.0` ([section 13 at v3.0.0](https://github.com/GorkaAbad/SNN-Backdoor-Benchmark/blob/v3.0.0/docs/PLAN.md#13-roadmap)).
 
 ## 1. Goal and scope
 
@@ -25,7 +22,7 @@ Principles:
 5. **Modular and non-repetitive.** One base class per role, plugins registered by name, one training loop, one data pipeline.
 6. **Reproducible.** Pinned environment, deterministic runs, a replication record for every ported method.
 
-Out of scope until v5: federated learning, ANN-to-SNN conversion, static-image datasets, physical recordings, deployment on neuromorphic hardware.
+Out of scope: federated learning, ANN-to-SNN conversion, static-image datasets, physical recordings, deployment on neuromorphic hardware.
 
 ## 2. Glossary
 
@@ -71,7 +68,7 @@ Scenario kinds:
   A clean-label scenario sets `poison_rate` to half of the target class outside the defender pool, computed by `clean_label_poison_rate`. It stays a fraction of the train set like every budget. For target 0 that is 2813 samples on N-MNIST, 46 on DVS128 Gesture and 427 on CIFAR10-DVS.
 - `training_control`: controls training (loss, schedule, neuron hyperparameters) for the scenario architecture and returns weights.
 - `supply_chain`: receives a clean trained model from the zoo, modifies its weights, returns weights. Neuron parameters can change only where they are weights, such as the trainable time constant of PLIF neurons. The victim is stored as a state dict and rebuilt from the scenario's `ArchSpec`.
-- `federated` (v5): controls k of n clients.
+- `federated` (not supported): would control k of n clients.
 
 Other capability fields:
 
@@ -114,7 +111,7 @@ The shared `Trainer`, a seeded RNG and the public scenario description (architec
 | `data_poisoning` | yes | yes | yes | yes |
 | `training_control` | no | no | yes | yes |
 | `supply_chain` | no | no | yes | yes |
-| `federated` (v5) | no | server only | yes | yes |
+| `federated` (not supported) | no | server only | yes | yes |
 
 The available clean fraction is the scenario budget `defender_clean_fraction`.
 
@@ -126,7 +123,7 @@ Partial order: capability sets and views are ordered by inclusion. An attack tha
 
 - **Kerckhoffs.** Defenses are public, including their hyperparameters. Adaptive attacks declare `aware:<defense_id>[,<defense_id>...]`, run against every compatible defense like any other attack (the full matrix, user decision of 2026-10-28), and appear as "broken by" on the page of each defense they beat.
 - **Frozen hyperparameters.** Hyperparameters are fixed per (dataset, architecture) in the card. Authors may tune them only against the public dev battery. The defender cannot know the trigger, so per-cell tuning is not allowed.
-- **Attack validity.** `CA(backdoored) >= CA(clean) - delta` with the same scenario and seed. Default delta = 3 percentage points **[DECIDE]**. Invalid attacks are reported, flagged and excluded from rankings.
+- **Attack validity.** `CA(backdoored) >= CA(clean) - delta` with the same scenario and seed. The scenario's budget sets delta (`delta_pp`): 3 percentage points up to benchmark 1.0.0, 10 since 1.0.1. Invalid attacks are reported, flagged and excluded from rankings.
 - **Attack effectiveness.** An attack whose mean ASR without a defense is below `BROKEN_ASR` (0.5) left no backdoor to remove. The LeaderboardBuilder flags its cells `ineffective_attack` and leaves them out of the Pareto means, `broken_by` and the backdoored models of the model AUROC.
 - **Defense validity.** A defense counts as successful only if `CA(after) >= CA(before) - delta`, with the means over the valid seeds of the cell and of the same attack without a defense. The LeaderboardBuilder flags a cell that fails it `costly_defense`, and a defense with such a cell in an attack group can neither be on that group's Pareto front nor dominate another. A cell whose every seed has the CA, ASR and RA of the undefended model of its seed is flagged `unchanged` (detection defenses excepted, they keep the model by design). The flags are judged when the site is built, so no result changes.
 
@@ -587,9 +584,9 @@ flowchart TD
 ### 5.1 GitHub repository
 
 ```
-sbb/                                  # repository root, name [DECIDE]
+sbb/                                  # repository root
 ├── README.md
-├── LICENSE                           # [DECIDE]
+├── LICENSE                           # MIT
 ├── pyproject.toml                    # single package, managed with uv
 ├── uv.lock
 ├── Dockerfile                        # one OCI image, runs under Docker and Apptainer
@@ -631,7 +628,7 @@ sbb/                                  # repository root, name [DECIDE]
 
 Rules: weights only as safetensors. Every Hub reference in a spec or manifest pins a commit revision. Free public storage on the Hub is best effort, which is enough because SNN checkpoints are small. Contributors may host their own models in their own Hub repos and reference them by revision and sha256 in their manifest.
 
-The leaderboard itself is a static site built from `results/` and served by GitHub Pages **[DECIDE]**.
+The leaderboard itself is a static site built from `results/` and served by GitHub Pages.
 
 ## 6. Interfaces
 
@@ -644,7 +641,7 @@ class ScenarioKind(StrEnum):
     DATA_POISONING = "data_poisoning"
     TRAINING_CONTROL = "training_control"
     SUPPLY_CHAIN = "supply_chain"
-    FEDERATED = "federated"            # v5, cards refuse it until then
+    FEDERATED = "federated"            # not supported, cards refuse it
 
 class Stage(StrEnum):
     PRE_TRAINING = "pre_training"
@@ -698,7 +695,7 @@ class AttackCard(CardBase):
 class DefenseCard(CardBase):
     stage: Stage
     view: View
-    input_repr: Literal["frames"] = "frames"                  # raw-event input defenses in v5
+    input_repr: Literal["frames"] = "frames"                  # raw-event input defenses are not supported
 
 def compatible(attack: AttackCard, defense: DefenseCard, budget: "Budget") -> tuple[bool, list[str]]: ...
 ```
@@ -810,7 +807,7 @@ class ArchSpec(BaseModel, frozen=True):
 class SNNModel(nn.Module):           # one concrete wrapper around a net mapping [T, B, P, H, W] to [T, B, K]
     """Uniform surface over every architecture.
     forward takes x [B, T, P, H, W], resets neuron states first, runs in multi-step mode,
-    and returns logits [B, K] as the mean over T of a non-spiking linear readout."""   # or of voted spikes, see 13.6
+    and returns logits [B, K] as the mean over T of a non-spiking linear readout."""   # or of voted spikes, see section 13
     def forward(self, x: torch.Tensor) -> torch.Tensor: ...
     def steps(self, x: torch.Tensor) -> torch.Tensor: ...   # the output [T, B, K] before the mean
     def reset(self) -> None: ...
@@ -1258,7 +1255,6 @@ class Registry(Generic[T]):
     def register(self, name: str) -> Callable[[type[T]], type[T]]: ...   # fails on duplicate names
     def get(self, name: str) -> type[T]: ...
     def names(self) -> list[str]: ...
-    def load_entry_points(self, group: str) -> None: ...                 # v5, third-party plugins
 
 # Module-level registries: ATTACKS, DEFENSES, METRICS (sbb.core.registry), DATASETS (sbb.data.sample),
 # ARCHITECTURES (sbb.models.snn).
@@ -1284,8 +1280,8 @@ display_name: Static Patch
 version: 1.0.0
 title: Static patch trigger (Sneaky Spikes)
 paper: "Abad et al., Sneaky Spikes, NDSS 2024"
-code_reference: "[FILL] official repository URL"
-license_note: "[FILL]"
+code_reference: "https://github.com/GorkaAbad/Sneaky-Spikes"
+license_note: "MIT"
 kind: data_poisoning
 capabilities:
   labels: dirty
@@ -1296,7 +1292,7 @@ knowledge:
   defense: oblivious
 hparams:
   default:
-    trigger: {size: "[FILL]", location: "[FILL]", polarity: "[FILL]"}
+    trigger: {size: <from the paper>, location: <from the paper>, polarity: <from the paper>}
 ```
 
 ### 7.2 Defense card
@@ -1307,8 +1303,8 @@ display_name: Fine-Pruning
 version: 1.0.0
 title: Fine-pruning adapted to SNNs
 paper: "Liu et al., Fine-Pruning, RAID 2018"
-code_reference: "[FILL]"
-license_note: "[FILL]"
+code_reference: "https://github.com/kangliucn/Fine-pruning-defense"
+license_note: "The official code has no license. Re-implemented from the paper."
 stage: post_training
 view:
   resources: [model, clean_subset]
@@ -1367,7 +1363,7 @@ image: docker://ghcr.io/<org>/sbb@sha256:<digest>
 device: cuda
 cache_dir: /scratch/<user>/sbb-cache
 max_parallel: 16
-slurm: {partition: "[FILL]", account: "[FILL]", time: "06:00:00", gres: "gpu:1"}
+slurm: {partition: "<partition>", account: "<account>", time: "06:00:00", gres: "gpu:1"}
 ```
 
 ### 7.5 Cell result
@@ -1494,7 +1490,7 @@ Statuses are computed by `VerificationPolicy` from CellResults and Verification 
 - **Lite track.** After a pull request is merged, the `verify-lite` workflow reruns every lite result that no verify-lite record covers (`sbb unverified`) on GitHub-hosted runners, with the reviewed code from `main`. A match within `lite_pp` makes the cell `reproduced`. This costs nothing: standard runners are free for public repositories. `lite_pp` is 10.0 in benchmark 1.0 (user decision of 2026-11-25) and 3.0, the replication tolerance, in benchmark 0.9 (user decision of 2026-10-24). The lite results come from GH200 GPUs and verify-lite reruns them on GitHub CPUs, where defenses that make discrete choices (fine-pruning's neuron ranking, ANP's masks, TMPBD's p-value) flip on small float differences. At 3.0, 31 lite results of benchmark 1.0 were disputed. At 10.0, 12 still are, where a defense's discrete choice moves a metric by up to 88 points. Producing the lite results on GitHub runners, the verifiers' kind of machine, would close the gap.
 - **Full track.** The `clean_label` track follows the same rules. A cell becomes `reproduced` when at least one independent Verification matches within tolerance. Independent means the verifier's organization differs from the submitter's. Maintainers decide in doubtful cases.
 - **Disputes.** A cell is `disputed` while it has at least as many independent mismatches as matches.
-- **Spot checks.** Verifiers do not rerun everything. `VerificationPolicy.sample` picks k = 3 random full-track cells per submission **[DECIDE]**, seeded by the manifest hash so anyone can recompute the choice. If half the cells of a submission were wrong, three random checks would catch it 87.5% of the time. Defense cells are cheap to check because they rerun on pinned zoo checkpoints. Attack cells and in-training defense cells need retraining.
+- **Spot checks.** Verifiers do not rerun everything. `VerificationPolicy.sample` picks k = 3 random full-track cells per submission, seeded by the manifest hash so anyone can recompute the choice. If half the cells of a submission were wrong, three random checks would catch it 87.5% of the time. Defense cells are cheap to check because they rerun on pinned zoo checkpoints. Attack cells and in-training defense cells need retraining.
 - **Reciprocity.** Submitting a full-track method commits the submitter to verify k cells of another submission, assigned by the maintainers.
 - **Open challenges.** Anyone can rerun any published cell and submit a Verification record.
 - **Delayed battery.** Maintainers keep newly added attacks private for one release cycle, run them on their own resources against all defenses, then publish code and cards.
@@ -1554,9 +1550,9 @@ Replication covers the main results of the attack papers, their CA and ASR table
 
 `sneaky_dynamic` keeps its best epoch, as the official dynamic.py does, since the attacker controls training (user decisions of 2026-10-23). As in the official test(), a copy of the classifier trains one more epoch with the frozen generator of each epoch and is scored. The scores come from a fixed sample of the attacker's own training split (`selection_samples`, 1000), since an attacker never sees the test set, which the official code scores. An epoch is kept when its clean and backdoor accuracy both beat those of the epoch kept so far, and the attack returns the kept copy and generator. It trains with the official batch of 8.
 
-Order: group A first (methods the maintainers authored, where fidelity is easiest to judge, plus the defenses needed to exercise every stage), then group B. Group C lands in v2, group D in v3 and group E in v5 (13.5).
+The groups record the order of the work: group A first (methods the maintainers authored, where fidelity is easiest to judge, plus the defenses needed to exercise every stage), then groups B, C (adaptive attacks and SNN-native baselines) and D (clean-label attacks). BadSNN waits for its official code.
 
-Rule for sbb variants (2026-10-23) **[DECIDE]**: an ANN attack carried over to event data, or a new event-native attack, is an sbb variant like `static_patch`. Its card names the source method and states the adaptation in `adaptation_note`. It has no replication record, since the paper's setting does not exist on events, and it enters the battery like a baseline. Published SNN attacks stay ports with a replication record.
+Rule for sbb variants (2026-10-23): an ANN attack carried over to event data, or a new event-native attack, is an sbb variant like `static_patch`. Its card names the source method and states the adaptation in `adaptation_note`. It has no replication record, since the paper's setting does not exist on events, and it enters the battery like a baseline. Published SNN attacks stay ports with a replication record.
 
 | Group | Method | Kind or stage | Implementation on shared parts | Replication target | Official code |
 |---|---|---|---|---|---|
@@ -1572,223 +1568,17 @@ Rule for sbb variants (2026-10-23) **[DECIDE]**: an ANN attack carried over to e
 | A | TMPBD | model_detection | `DetectionDefense` with view `{model}`, membrane probe with gradients (`tmpbd`) | none (section 12) | github.com/alexjiachenli/TMPBD-NDSBM (no license) |
 | A | STRIP | inference | `InputDefense` with view `{model, clean_subset}`, frame superposition (`superpose`, as Flashy's SNN STRIP) (`strip`) | none (section 12) | github.com/garrisongys/STRIP (no license) |
 | B | T-Backdoor (rate, latency, jitter) | data_poisoning | `DirtyLabelPoisoning` with `RateTrigger`, `LatencyTrigger` and `JitterTrigger` (`tbackdoor_rate`, `tbackdoor_latency`, `tbackdoor_jitter`) | Figure 4, single target, p = 0.1, official default parameters, N-MNIST and CIFAR10-DVS (proposed, read from the plot) | github.com/SiSL-URI/T-Backdoor (no license) |
-| B | Temporal clean-label poisoning | data_poisoning | `EventRedistributionTrigger`, `TargetClassSelector`, `CleanLabel` | moved to v3, group D (user decision of 2026-10-22: unpublished, and clean-label attacks get their own version) | the maintainer's own code |
-| B | BadSNN | training_control | `ModelAttack` with `TrainerHooks` that change neuron hyperparameters during training, plus trigger optimization | waits for the official code (user decision of 2026-10-22): the repository only says the code is coming, and the paper leaves T, epochs, learning rate and the frame encoding of N-MNIST open. The deployment threshold can be folded into the weights, so no core change is needed | github.com/SiSL-URI/BadSNN (no code yet) |
-| B | NAD | post_training | `ModelDefense`, distillation loss through `TrainerHooks`, attention maps from probes | [FILL] | [FILL] |
-| B | ANP | post_training | `ModelDefense`, neuron masks over `named_neurons()` | [FILL] | [FILL] |
-| B | NDSBM | post_training | `ModelDefense`, membrane probe, clamping | [FILL] | [FILL] |
-| B | ABL | in_training | `TrainingDefense` using per-sample losses from `TrainState` | [FILL] | [FILL] |
-| B | Spectral signatures, activation clustering | pre_training | `DataDefense`, reference model trained with the `Trainer`, probes | [FILL] | [FILL] |
-| C | Hot pixel, polarity flip, flicker | data_poisoning | sbb variants: `DirtyLabelPoisoning` with a stuck-pixel trigger, a polarity flip on a region, and a light blinking at a fixed rate | none (sbb variants) | none |
-| C | Blend, WaNet, BppAttack as events | data_poisoning | sbb variants: event superposition (Blend, Chen et al. 2017), warped event coordinates (WaNet, Nguyen and Tran, ICLR 2021), quantized timestamps (BppAttack, Wang et al., CVPR 2022) | none (sbb variants) | [FILL] |
+| B | NAD | post_training | `ModelDefense`, distillation loss through `TrainerHooks`, attention maps from probes | none (section 12) | github.com/bboylyg/NAD (no license) |
+| B | ANP | post_training | `ModelDefense`, neuron masks over `named_neurons()` | none (section 12) | github.com/csdongxian/ANP_backdoor (no license) |
+| B | NDSBM | post_training | `ModelDefense`, membrane probe, clamping | none (section 12) | github.com/alexjiachenli/TMPBD-NDSBM (no license) |
+| B | ABL | in_training | `TrainingDefense` using per-sample losses from `TrainState` | none (section 12) | github.com/bboylyg/ABL (no license) |
+| B | Spectral signatures, activation clustering | pre_training | `DataDefense`, reference model trained with the `Trainer`, probes | none (section 12) | github.com/MadryLab/backdoor_data_poisoning (MIT) and github.com/Trusted-AI/adversarial-robustness-toolbox (MIT) |
 | C | Adap-Blend, Adap-Patch | data_poisoning, adaptive track | sbb variants of Qi et al., ICLR 2023: `ConservativePoisoning` with `BlendTrigger` and `PatchesTrigger` (`adap_blend`, `adap_patch`) | none (sbb variants) | github.com/Unispac/Circumventing-Backdoor-Defenses and github.com/vtu81/backdoor-toolbox (no license) |
 | C | TaCT | data_poisoning, adaptive track | sbb variant of Tang et al., USENIX Security 2021: `ConservativePoisoning` with `ClassSelector` and `FramePatchTrigger`, source-specific (`tact`) | none (sbb variant) | github.com/vtu81/backdoor-toolbox (no license) |
-| C | Neural Cleanse, MM-BD | model_detection | `DetectionDefense`. Neural Cleanse reverse-engineers a frame trigger (S&P 2019). MM-BD scores the maximum margin per class without a trigger (S&P 2024) | none (section 12) | [FILL] |
-| C | RNP, FST, SAU, I-BAU, BTI-DBF | post_training | `ModelDefense` on the defender pool: RNP (ICML 2023), FST (NeurIPS 2023), SAU (NeurIPS 2023), I-BAU (ICLR 2022), BTI-DBF (ICLR 2024) | none (section 12) | [FILL] |
-| C | SCALE-UP, TeCo, IBD-PSC | inference | `InputDefense`. SCALE-UP scales the event rate (ICLR 2023), TeCo uses corruptions of events (CVPR 2023), IBD-PSC scales parameters (ICML 2024) | none (section 12) | [FILL] |
-| C | DBD, ASD | in_training | `TrainingDefense` through `TrainerHooks`: DBD (ICLR 2022) needs self-supervised pretraining on events, ASD (CVPR 2023) splits the data adaptively | none (section 12) | [FILL] |
 | C | Fewer time steps, threshold recalibration | post_training | sbb SNN-native baselines (`fewer_steps`, `threshold_recalibration`). A `ModelDefense` that keeps the first k time steps at inference, or scales every firing threshold by one factor, each chosen on the defender pool as the strongest setting whose clean accuracy stays within `max_drop` (0.03). Both store their state like NDSBM's extra state | none | none |
 | D | SIG, Narcissus as events | data_poisoning, clean-label | sbb variants with `TargetClassSelector` and `CleanLabel`: a periodic temporal signal (SIG, Barni et al., ICIP 2019, `sig`: `SigTrigger` runs SIG's sinusoid over the T frames instead of the image columns, in the frames domain like the other ANN ports), a trigger optimized on the target class (Narcissus, Zeng et al., CCS 2023, `narcissus`: `NarcissusTrigger`, one noise over the frames optimized on the attacker's own surrogate) | none (sbb variants) | SIG: none official, BackdoorBench as reference (no standard license). Narcissus: github.com/reds-lab/Narcissus (MIT) |
-| E | Neuron-parameter tampering | supply_chain | sbb variant: changes thresholds, leak or reset of the clean model. Needs neuron parameters stored with the model | none (sbb variant) | none |
-| E | NeuroAttack, TBT, handcrafted backdoors | supply_chain | `ModelAttack` on weight bits or weights: NeuroAttack (Venceslai et al., IJCNN 2020), TBT (Rakin et al., CVPR 2020), handcrafted (Hong et al., NeurIPS 2022) | [FILL] | [FILL] |
-| E | Learning-rule poisoning | data_poisoning | Jin et al. 2024, attacks on learning rules other than surrogate gradients. Needs those rules in the `Trainer` | [FILL] | [FILL] |
-| E | MNTD | model_detection | `DetectionDefense` with a meta-classifier over shadow models trained on the defender pool (Xu et al., S&P 2021) | none (section 12) | [FILL] |
 
-## 13. Roadmap
-
-### 13.1 Overview
-
-| Area | v0 toy | v1 public alpha | v2 verified | v3 clean-label | v4 architectures and data | v5 extensions |
-|---|---|---|---|---|---|---|
-| Datasets | SyntheticEvents, N-MNIST | + DVS128 Gesture, CIFAR10-DVS | same | same | + N-Caltech101, N-CARS, ASL-DVS, SHD, SSC | + static images with encoders, large event datasets |
-| Architectures | tiny_lif_cnn | + dvsgesture_net, cifar10dvs_net (the papers' networks) | same | same | + architecture track: SEW-ResNet, spiking transformers, recurrent SNN | as needed |
-| Scenario kinds | data_poisoning | + training_control, supply_chain | same | same | same | + federated, ANN-to-SNN conversion |
-| Defense stages | post_training | all five | same | same | same | + raw-event input defenses |
-| Methods | static_patch, fine_tuning, baselines | group A ports, group B during v1.x | group B finished, group C, adaptive track | group D (clean-label) | defense utilities for every layer kind | group E, community |
-| Executors | in-process | LocalExecutor, SlurmExecutor | same (HFJobsExecutor deferred) | same | same | + others on demand |
-| Results | JSON and Markdown table | bundles, zoo on the Hub, leaderboard | statuses from verifications, DOI, Hub mirror | + label-policy filter | + architecture filter | entry-point plugins |
-| Verification | determinism and golden tests | lite track on GitHub runners | independent reproduction, spot checks, disputes | same | same | automated assignment |
-
-### 13.2 v0: toy (internal)
-
-Goal: one cell end to end on a laptop, with the core interfaces frozen.
-
-Scope: SyntheticEvents and N-MNIST, FrameRepr, tiny_lif_cnn, attacks `no_attack` and `static_patch`, defenses `no_defense` and `fine_tuning`, metrics CA, ASR and RA. Core, proxies, Trainer, Game, LocalStore, ArtifactCache, BenchmarkSpec, `Planner.cells`, in-process execution, LocalResultStore, Markdown table. CLI `run`, `run-cell`, `plan`, `test`.
-
-Tasks, in order:
-
-1. Skeleton: `pyproject.toml` with uv, src layout, ruff, mypy, pytest, import-linter contract, `ci.yml`, LICENSE, README, CODEOWNERS.
-2. `sbb.utils`: canonical JSON and hashing, `seed_everything`, `rng_for`, errors, logging, LocalStore, ArtifactCache.
-3. `sbb.data`: EventSample, EventDataset, SyntheticEvents, Split loading, ReprSpec and FrameRepr, Budget, PoisonSet with validation, `reserve_defender_pool`, DataModule with the frame cache.
-4. `sbb.models`: NeuronSpec, ArchSpec, SNNModel (state reset inside forward, input layout `[B, T, P, H, W]`, mean readout), Probe, tiny_lif_cnn, ModelFactory, safetensors checkpoints.
-5. `sbb.core`, part 1: cards, views, the Avail table, `compatible`, Registry.
-6. `sbb.core`, part 2: TrainSpec, Trainer and TrainerHooks, AttackerView, DefenderView, TrainSetView, plugin base classes, Metric.
-7. `sbb.core`, part 3: Scenario, Cell and keys, Provenance, CellResult, Game following 4.7.
-8. Plugins: `no_attack`, `static_patch` (PatchTrigger, RandomSelector, DirtyLabel), `no_defense`, `fine_tuning`. Metrics CA, ASR, RA.
-9. `sbb.runner`: BenchmarkSpec, `Planner.cells`. `sbb.results`: LocalResultStore and the Markdown table writer.
-10. CLI: `run`, `run-cell`, `plan`, `test`.
-11. Tests: contract suite over the registry, threat-model tests, determinism test, golden test, smoke integration test.
-12. NMNIST adapter with the official split file. `benchmarks/smoke.yaml` (synthetic) and `benchmarks/toy.yaml` (N-MNIST).
-13. Measure the runtime of one N-MNIST lite cell on 4 CPU cores and on one GPU. Write the numbers in `docs/`. They fix the lite-track recipe.
-14. Check whether the SpikingJelly `cupy` backend is deterministic on GPU. Record the result in `docs/`.
-
-Definition of done:
-
-- `uv run sbb run benchmarks/smoke.yaml` finishes in CI, on CPU, in under 5 minutes.
-- `uv run sbb run benchmarks/toy.yaml` writes one JSON per cell and a Markdown table for (`no_attack`, `static_patch`) x (`no_defense`, `fine_tuning`).
-- Two CPU runs with the same seed give identical metrics.
-- A test defense that reads an undeclared resource raises `ThreatModelViolation`.
-- A data defense paired with a test card of kind `supply_chain` is reported N/A, and the reason names the missing resource.
-- ruff, mypy (strict for core, data, models), import-linter and pytest pass.
-- The lite-cell runtime and the cupy determinism result are written down.
-
-### 13.3 v1: public alpha (lite verified, full self-reported)
-
-Goal: external contributors can add methods without touching the core. Lite results are verified for free, full results are self-reported.
-
-Tasks, in order:
-
-1. DVSGesture and CIFAR10DVS adapters with split files and manual-download handling (13.6).
-2. The standard full-track networks `dvsgesture_net` and `cifar10dvs_net`, the networks of the ported papers (v1 change, see 13.6).
-3. Scenario kinds `training_control` and `supply_chain`: ModelAttack, AttackerView for both kinds, clean models taken from the zoo.
-4. All defense stages in the Game: DataDefense (retrain on kept indices), TrainingDefense (retrain with hooks), InputDefense (rejection and threshold), DetectionDefense (model AUROC).
-5. Shared parts: patch, moving, smart, flash and temporal triggers, random and target-class selectors, label policies, `sbb.defenses.utils` (channel means and spike rates, membrane probes with gradients, channel pruning, frame superposition).
-6. Group A ports (section 12), each with its replication record, and `sbb replicate`.
-7. Runner: `Planner.pending`, HubStore for the zoo, `sbb zoo pull` and `push`, SlurmExecutor with SiteProfile and Apptainer, LocalExecutor with a process pool.
-8. Results: Manifest, `sbb bundle`, `sbb validate`, `sbb reproduce`, Verification records for the lite track.
-9. Container image on GHCR, documented for Docker and Apptainer in `docs/sites.md`.
-10. LeaderboardBuilder and GitHub Pages: an overview page, one page per (track, scenario) with matrices grouped by attack kind and defense stage, N/A reasons, status badges, mean and std with the number of seeds, one page per method (card, paper, replication record), and the verification log. v1 addition (user request of 2026-10-21): the site is interactive. Visitors filter the results by track, dataset, model, attack, defense and metric, and explore them in interactive plots (for example metric heatmaps of attacks against defenses, and paper against ours for replications). It stays a static site for GitHub Pages: `sbb site build` writes the data as JSON next to a page that filters and plots in the browser. v1 build: `sbb site build --out _site` writes `data.json` (cells over their seeds as mean and population std, the model AUROC of detection defenses, the cards and the replication records) next to `index.html`, `app.js` and `style.css`. The page filters by version, track, dataset, model, metric, attacks and defenses, and has five views: a matrix of attacks against defenses (Plotly heatmap, attacks by scenario kind, defenses by stage, baselines first), a compare view (one attack across defenses or one defense across attacks), a sortable table, the replications (paper against ours) and the methods. A view can be linked as `#replications`. It follows the system's light or dark mode. Deployment to GitHub Pages is task 11. Default order (user decision of 2026-10-22): the baselines first, then the oldest paper first (the card's `published`, the year and month of the first public version), then by name, so Sneaky Spikes leads the attacks. The filter lists keep their kind and stage groups.
-11. Workflows `verify-lite.yml` and `publish.yml` (section 14). v1 build: `verify-lite` plans the lite results on main without a record of the verifier `github-actions` (on main or in an open `verify-lite/*` branch), reruns each with `sbb reproduce` on its own runner (at most 256 per run, datasets cached per dataset with `actions/cache`), and opens a pull request with the records from a `verify-lite/<run id>` branch. A pull request opened with `GITHUB_TOKEN` does not start CI, so a maintainer closes and reopens it. The site sets a lite cell `reproduced` when `github-actions` matched every seed and `disputed` when it mismatched one, and lists every record in a verification log. CODEOWNERS covers `verifications/`, since a record could name any verifier. `publish` builds the site from main and deploys it to Pages. Repository settings: Pages source GitHub Actions, and Actions allowed to create pull requests. CI runs `sbb validate` on the cards, records, results and verifications.
-12. Docs: `contributing.md`, `threat-model.md`, `sites.md`, `porting.md`, pull request template. v1 build: `contributing.md` walks through a defense (stage table, the `fine_tuning` plugin and card, registration, rules), an attack (kinds, shared parts, `sneaky_static`), running, the pull request, verify-lite and verifying a cell. `threat-model.md` is the contributor-facing version of section 3 and the metrics of section 8, with adaptive attacks marked v2. `porting.md` is section 12 with the replication record of 7.9. `sites.md` came with task 9. The README links them.
-13. `benchmarks/v0.9.yaml` with both tracks. Default poison rates: 10% lite, 5% full **[DECIDE]**. v1 build: lite is `nmnist_tiny` (the toy recipe), full is `dvsgesture_full` and `cifar10dvs_full` (the papers' networks at T = 16 and 128x128, with the Sneaky Spikes training recipe: MSE, Adam 1e-3, cosine, batch 16, 64 and 28 epochs), 3 seeds each, target 0, defender pool 5%. The battery holds the group A attacks and defenses and, since 2026-10-22 (user decision), the group B defenses. A track may exclude methods of the battery (`TrackSpec.exclude`): `sneaky_dynamic` trains for up to 3 hours per cell on a GPU, far beyond the 6 hours of a CPU runner, so it runs in the full track only (user decision of 2026-10-23) and every lite cell can be verified. `sbb plan` lists 231 lite and 528 full cells. 45 are N/A: spectral signatures, activation clustering and ABL need the train set, which `sneaky_dynamic` (training_control) and `finetune_injection` (supply_chain) do not leave to the defender. A port leaves the battery if its replication fails. A unit test checks that every spec in `benchmarks/` names registered parts. Ties are no prediction in benchmark cells (6.7, user decision).
-14. Group B ports land during v1 as v1.x releases.
-
-Definition of done:
-
-- A test pull request adds a defense with only a plugin file, a card and a replication record, without touching the core, and passes CI.
-- `sbb plan benchmarks/v0.9.yaml` lists every cell, with N/A reasons.
-- Every lite cell runs within the 6-hour job limit of a GitHub-hosted runner, and the lite track is verified after merge.
-- All group A attack ports have status `replicated` or `explained` (defenses have no replication record, section 12).
-- One cell gives matching results through LocalExecutor and through SlurmExecutor on at least one cluster.
-- The leaderboard is online with statuses and N/A reasons.
-
-### 13.4 v2: verified (benchmark spec 1.0)
-
-Goal: trust for full-track results through independent reproduction, and a frozen benchmark `benchmarks/v1.0.yaml` released with a DOI.
-
-v2 plan (2026-10-26, proposed, awaiting the user's review). v2 starts from `main` at v1.0.0, on branch `v2`. Every task that changes what a cell computes or reports (tasks 1 to 6) lands before the v1.0 run (task 10), so the grid runs once. The GPU work of task 2 runs on the maintainers' cluster while tasks 3 to 7 are coded. For scale: the 528 full cells of v0.9 took 184 GPU hours (30 minutes per CIFAR10-DVS cell, 12 per DVS128 Gesture cell, cached models reused), and a battery twice as large stays within a few hundred GPU hours.
-
-Tasks, in order:
-
-1. Leftovers of v1. The maintainer confirms the targets of the eight replication records (`confirmed: true`) **[FILL]**. The deferred items of the v1 code review (section 12): spectral signatures and activation clustering reuse the cached victim as their reference model instead of training it twice, a lock per cache key stops parallel cells from building the same model, and the dynamic trigger runs batched on the GPU. Each is checked by a test that the metrics do not change. v2 build (2026-10-26): v1 was checked complete first (all 759 cells of `benchmarks/v0.9.yaml` have a result, every lite cell has a verify-lite record, `sbb validate` passes, no cluster job after the activation clustering 1.2.0 reruns). `TrainSetView.trained_model()` gives a copy of the data poisoning victim, the model the scenario recipe trains on that split from the cell seed, and `reference_features` uses it. It still builds a fresh model, so the global RNG and every later initialization stay the same: a test runs both defenses against `no_attack` and `static_patch` both ways and gets identical metrics and defended weights with one training less. Correction (2026-10-27, after merging sbb 1.0.1): that test runs on the CPU with a network without dropout. The full-track networks use dropout, so on the GPU the skipped training leaves the CUDA RNG elsewhere and the retraining after the cleansing draws other dropout masks. The numbers change, so activation clustering goes to 1.3.0 and spectral signatures to 1.1.0. Their 0.9.0 results keep the old versions, and the v1.0 run computes them again under the new ones. `ArtifactCache.get_or_build` holds an flock on `<cache>/.locks/<key>` around the lookup and the build, and goes on without it, with a warning, on a file system without flock. The batched dynamic trigger is dropped: the trigger runs per sample only to build triggered test sets, every full-track `sneaky_dynamic` cell of 0.9.0 is `invalid_attack`, so its defense and metrics steps never run, and the lite track excludes it. It comes back if a valid dynamic cell becomes slow. Done (2026-10-27): the maintainer confirmed the targets of the eight records. The 48 `sneaky_dynamic` cells reran under `keeps_clean_accuracy: false` (3.1, rule 6) and replace their `invalid_attack` results in `results/0.9.0`, with the same keys and the same `ca_clean` and `ca_backdoored` to the last digit. Only STRIP lowers the dynamic ASR much (DVS128 Gesture 99.5 to 46.7, CIFAR10-DVS 99.9 to 6.9), NAD and fine-pruning partly, the other defenses not at all.
-2. Group B finished. The three T-Backdoor records run on the maintainers' cluster and the attacks join the battery if `replicated` or `explained`. NDSBM: fix the CA collapse noted in section 12 (Adam steps that do not shrink with c, a loss on mean membrane potentials that a clamped layer matches without spiking), with the approved extra-state change, so that CA stays within 3 points of the undefended model on the toy check. Then it joins the battery. BadSNN is ported only if its official code appears before the freeze, otherwise it waits for the next benchmark version. v2 build (2026-10-26), NDSBM: a GPU check on the cached 0.9.0 victims (seed 0, `no_attack` and `static_patch`) compared the whole clean subset of 1.0.1, 20 samples per class (the official `--nsample 20`), and 20 per class with c = 0. The collapse is not a porting bug: it appears only on the lite network, and only with the shrinking term. On `tiny_lif_cnn` CA is 45.1, 60.6 and 98.7, on DVS128 Gesture 92.4, 93.1 and 93.1, on CIFAR10-DVS 69.2, 69.8 and 70.3 (undefended 70.3). Adam moves the bounds by about lr per step whatever c is, so their travel follows the number of steps, which the whole subset raised up to 13 times over the official code. NDSBM 1.1.0 learns on 20 samples per class, as the official code, and runs 20 times faster (2.5 against 53 minutes per CIFAR10-DVS cell). Its loss of CA on the lite network is then the method's behavior with its official hyperparameters, which the defense validity rule reports. It does not remove `static_patch` on CIFAR10-DVS (ASR 98.6 against 99.9), and it joins the battery of `benchmarks/v1.0.yaml`. The original criterion of this task, CA within 3 points on the toy check, was the wrong test. T-Backdoor (2026-10-27): the three records are `replicated` on N-MNIST and CIFAR10-DVS, every mean within 1.2 points of Figure 4 (CIFAR10-DVS CA 68.7, 68.2 and 69.5 against 67.6, 68.6 and 70.4, ASR 99.2 to 100), so the three attacks join the battery of `benchmarks/v1.0.yaml`. Task 2 is done unless BadSNN's code appears.
-3. VerificationPolicy in `sbb.results.policy`, the single source of statuses (section 10). The site's lite rule moves into it, so `sbb site build` and `sbb plan --csv` call the policy and nothing else. Rules:
-   - Lite: `reproduced` when the `github-actions` record matches, `disputed` when it mismatches. A rerun on a separate runner counts as independent.
-   - Full: a record is independent when `verifier_org` differs from the result's `submitter_org`. `reproduced` with at least one independent match, `disputed` while the independent mismatches are at least as many as the matches.
-   - Full tolerance `max(full_pp, full_sigma x seed std)` per metric, the std over the cell's valid seeds. v2 change to 6.10: `status` also takes the cell's other seeds, since one result alone has no seed std.
-   - A cell over its seeds is `disputed` if one seed is. A lite cell is `reproduced` when every seed is, since verify-lite reruns them all (the v1 rule). A full cell is `reproduced` when a spot check reproduced one seed. The site lists the records of every seed.
-   - `sample(cells, seed)` picks k = 3 results per manifest, seeded by its `bundle_id`. `sbb spot-check MANIFEST` prints them, so anyone recomputes the choice.
-   - Tests: a seeded mismatch yields `disputed`, a match from the submitter's own organization stays `self-reported`, and the spot-check choice is stable.
-   - v2 build (2026-10-26): `sbb site build` on the 759 results and 231 records of 0.9.0 gives the same `data.json` as v1 except its build time, every one of the 253 cells with the same status. The `verification` column of `sbb plan --csv` now holds the policy's status of each seed instead of the verify-lite verdict.
-4. Full-track verification flow. `docs/verifying.md`: pull the zoo, `sbb spot-check`, `sbb reproduce` on each pick (defense cells rerun on the pinned zoo checkpoints, attack cells retrain), open a pull request with the records under `verifications/`. CI already validates the records. Reciprocity and open challenges go in `contributing.md`. The DoD needs one independent group to verify a full-track submission **[FILL]**: the maintainer names the group and asks it early, since it is the longest wait of v2. Found on 2026-10-26: `artifact_key` hashes the package major.minor (`sbb_minor`), so the 1.0.0 release changed every cache key, and no model of 0.9.0, on the cluster or in the zoo, matches a key of sbb 1.0. A verifier must therefore rerun with the release that produced the results (the image or lockfile named in their provenance) to use the zoo, and the docs must say so. Whether keys should keep `sbb_minor`, which invalidates every cached model at each minor release even when nothing that builds models changed, is a decision for the maintainer **[DECIDE]**, default: keep it, and pin the release when verifying. v2 build (2026-10-27): `docs/verifying.md` holds the statuses, the tolerance, the setup at the release of the results, `sbb zoo pull`, `sbb spot-check`, `sbb reproduce` and the pull request. `contributing.md` points to it and states reciprocity and open challenges. The cache keys keep `sbb_minor` (the default), and the docs tell verifiers to pin the release. The maintainer has asked a colleague at another institution, who starts with a trial run on a published DVS128 Gesture cell. The DoD check itself waits for the v1.0 results (task 10). Moved to v3 (user decision of 2026-11-26): v2 is released with the full-track results of 1.0.0 `self-reported`, and the independent spot checks of its 10 manifests become task 1 of v3.
-5. Seeds, intervals and activity.
-   - Tables and CSVs show the mean, the population std, the number of valid seeds and a 95% t-interval over the seeds **[DECIDE]**. With 3 seeds the interval is wide, which is the honest picture.
-   - Activity metrics (section 8): `spike_rate` (mean over spiking neurons and time steps, on clean and on triggered test inputs) and `synops` (synaptic operations per sample, a raw count like `verdict`), following NeuroBench's definitions (activation sparsity, synaptic operations). Default **[DECIDE]**: implemented in `sbb.metrics` on the model's probes, without the NeuroBench dependency, and a unit test compares them with NeuroBench on a toy model if it installs next to the pinned torch and SpikingJelly.
-   - The golden `smoke.json` gains these keys with unchanged values, which needs the maintainer's approval (testing rules).
-   - v2 build (2026-10-27). `sbb.results.stats.seed_stats` gives the mean, the population std, the number of seeds and the half-width of the 95% Student t-interval (none for one seed). The site cells, `results.csv` (`<metric>_ci95`), the page's table download, the cell hover and `table.md` show it. `SNNModel.activity()` hooks every neuron layer (spikes over neurons and time steps) and every convolution and linear layer (connections that carry a nonzero input, found by running the layer with unit weights on the nonzero mask, so padding and stride are exact). The Game records it on the prediction passes it already makes, and `EvalContext` carries the counts. Three registered metrics read them: `spike_rate` and `spike_rate_triggered` (fractions), and `synops` per clean sample (`Metric.unit` "count", shown raw like the verdict). Unit tests check exact counts on hand-built models, including a corner pixel of a padded 3x3 convolution. NeuroBench is not a dependency and the comparison test with it was not written. The maintainer approved the new keys of `smoke.json` (2026-10-27): its four values per cell are unchanged, and `static_patch` raises the spike rate of the smoke network from 0.033 to 0.080.
-6. Adaptive track. `Knowledge.defense` already exists in the card. It gains validation (`oblivious` or `aware:` followed by one or more registered defenses, comma-separated). v2 change (user decision of 2026-10-28): the Planner gives an aware attack the full matrix, every compatible defense like any other attack (3.5), so the matrix shows what it beats beyond its targets. The aware label only marks its targets for the site. v2 build (2026-10-28): `Knowledge.defense` takes the pattern `oblivious` or `aware:a,b`, `Knowledge.aware_of` gives the targets, and the contract test checks that each is a registered defense (cards load before every plugin is registered). The Planner needed no change. The site puts aware attacks in an `adaptive` group after the scenario kinds, and their method card lists the defenses they were built to beat. Adaptive attacks are not a separate track: they run in the lite and full tracks, and the site groups them as adaptive. First aware attacks, chosen from the v0.9 results, where only activation clustering (mean ASR 32.6 against 95.2 undefended), STRIP (65.1) and fine-pruning (76.8) lower the full-track ASR, and only STRIP (16.4) the lite one:
-   - Event variants of Adap-Blend and Adap-Patch (Qi et al., ICLR 2023), `aware:activation_clustering`, which they were designed to break (group C).
-   - One attack `aware:strip` that keeps the prediction entropy high under superposition: TaCT (Tang et al., "Demon in the Variant", USENIX Security 2021), whose source-specific trigger does not fire on the overlaid inputs of other classes, declared `aware:strip,strip_per_step` (user decisions of 2026-10-28). An ANN image attack ported to SNNs and events, not an attack designed for SNNs, so an sbb variant without a replication record (section 12). The cards, the README and the site say so (user request of 2026-10-28).
-   - v2 build of the three attacks (2026-10-28, design approved by the maintainer the same day). Neither official repository (`Unispac/Circumventing-Backdoor-Defenses`, `vtu81/backdoor-toolbox`) has a license, so all three are re-implemented from the papers. `ConservativePoisoning` (`sbb.attacks.conservative`) splits the poison budget into payload samples, relabelled as the target, and cover samples, which keep their label: `round(eta * n)` cover samples, eta 0.5 for TaCT and Adap-Blend and 2/3 for Adap-Patch (the paper's 150 + 150 and 150 + 300). Every poisoned sample gets a training frame trigger, and `attack.trigger` stays the test trigger (the paper's asymmetric triggers). `ClassSelector` draws TaCT's source class (default 1) and cover classes (default 5 and 7). Triggers, in `sbb.attacks.frame_triggers`: TaCT an opaque `FramePatchTrigger`; Adap-Blend a `BlendTrigger`, a fixed random binary pattern scaled to the sample's peak count, at alpha 0.15 on a random half of 4 x 4 pieces for poisoning and whole at alpha 0.2 for testing; Adap-Patch a `PatchesTrigger`, one of four corner squares per poisoned sample at opacities 0.5, 0.2, 0.5 and 0.3, and two of them opaque for testing. v2 change to 6.x: `Attack.source_classes` (empty by default) reaches `EvalContext.source_classes`, and `nontarget` then keeps only those classes, so asr, ra and the detection rates of TaCT count its source class, as the paper measures it. `asr_all` still counts every sample. `adaptation_note` moves from `DefenseCard` to `CardBase`, so an sbb variant states its adaptation there, and the site shows it for attacks too. Cell keys do not hash cards, so no key changes. On the 16-pixel synthetic frames, a patch of size 0.1 is one pixel and three epochs do not learn it (`sneaky_static` neither). The Game test of TaCT uses size 0.25 and gets ASR 1.0 on the source class with `asr_all` 0.5.
-   - Real-data check (2026-10-28, cluster, seed 0, N-MNIST lite and DVS128 Gesture full, against `no_defense`, both STRIPs and activation clustering): all 32 cells ended ok with the clean accuracy kept. TaCT flips its source class (ASR 100 full, 99.8 lite) and both STRIPs miss it (TPR 0), while activation clustering catches it (16.7, 0.0). Adap-Blend backdoors Gesture (99.2) and beats activation clustering there (99.6 after it) and both STRIPs. On lite, with 10 percent poison against the paper's 0.3, activation clustering and STRIP catch it, as the paper expects of high poison rates. Adap-Patch 1.0.0 backdoored lite (100) but not Gesture (2.3, the clean model's level): its patches blended towards a count of 1, which on high-count frames dims busy pixels. 1.1.0 blends towards the sample's peak count, as `BlendTrigger` scales its pattern. Its recheck: Gesture ASR 75.0 with CA 92.0, both STRIPs miss it (TPR 0.4 and 3.8), and activation clustering, its target, still catches it (8.3, lite 1.8). The port does not beat the defense it was built for on SNNs, which the benchmark reports as it is.
-   - STRIP per time step (user decision of 2026-10-28). `strip_per_step` takes the entropy of the output at every time step and averages it over the steps, where `strip` takes the entropy of the output averaged over time. Both join the battery of `benchmarks/v1.0.yaml`, so every oblivious attack meets both. v2 change to 6.x: `SNNModel.steps(x)` returns the output at every step, `[T, B, K]`, and `forward` is its mean over T. Built 2026-10-28.
-7. Leaderboard.
-   - Every status lists its sites and devices: the result's, and the verifier, organization, site, device and verdict of each record.
-   - Method pages: a defense page lists as "broken by" the aware attacks whose mean ASR against it is at least 50% on valid seeds **[DECIDE]**.
-   - A Pareto view (`#pareto`) per scenario and attack kind: one point per defense, CA after the defense against 100 minus ASR, averaged over the attacks of that kind, with the front marked.
-   - No Hub Space mirror of the site (D13) **[DECIDE]**: GitHub Pages is enough.
-   - v2 build (2026-10-28). Cells already carried their sites, devices and records. The table gains a "Run on" column (sites, then devices), the matrix hover shows devices, and the table download has `sites` and `devices`. The verification log keeps the verifier, organization, site, device, date and verdict of each record. `data.json` gains `broken_by` (cells where an aware attack has mean ASR >= `BROKEN_ASR` = 0.5 against a defense other than `no_defense`) and `pareto` (per version, track, scenario and attack group, each defense's CA and ASR averaged over the group's attacks, `no_attack` and detection defenses left out, with the front marked). Defense cards list "Broken by" for the newest version. The Pareto tab (`#pareto`) plots one chart per attack group, CA against 100 minus ASR, the front joined. The builder computes everything and the page only draws it. On the 0.9.0 results it gives 73 points and no broken-by entry, since 0.9.0 has no aware attack.
-8. Delayed battery (section 10). A private repository, a fork of the public one that is never made public, holds pending attacks. The maintainers run them with the same harness on their own sites, and keep the results private. At publication the plugin lands on `main` by pull request, and the results are committed as they are, since identical code gives the same cell keys. Default **[DECIDE]**: every attack that arrives after the v1.0 freeze goes through it for one benchmark version. Which attacks are pending is the maintainer's call per release **[FILL]**.
-   - v2 build (2026-10-28). No attack is pending (maintainer decision of the same day), so nothing runs in the delayed battery for 1.0. `contributing.md` tells contributors what happens to an attack submitted after a freeze. Setup for the maintainers, done when the first late attack arrives: GitHub does not allow a private fork of a public repository, so the private repository is a mirror (a bare clone of the public repository pushed with `--mirror` to a new private repository, the public one added as `upstream` to merge `main` in). The pending attack is developed and run there with a site profile outside both repositories. At publication its plugin, card and results go to the public `main` by pull request. Cell keys hash names, versions and hyperparameters, not the repository, so the keys stay valid. The provenance names a commit of the private mirror, which the pull request states.
-9. Group C (section 12) as v2.x releases, in this order: the SNN-native baselines (fewer time steps, threshold recalibration), then the defenses (Neural Cleanse, MM-BD, RNP, FST, SAU, I-BAU, BTI-DBF, SCALE-UP, TeCo, IBD-PSC, DBD, ASD), then the event attack variants. A method joins `benchmarks/v1.0.yaml` if it is ready at the freeze, otherwise the next benchmark version. The freeze does not wait for group C.
-   - v2 build (2026-10-28, user decision of the same day: the SNN-native baselines join the 1.0 battery). `fewer_steps` tries k = 1 to T on the clean subset and keeps the first k whose clean accuracy is within `max_drop` of all T steps, all T when none is. A forward pre-hook on the network cuts its input to the first k steps. `threshold_recalibration` tries the factors of `scales` (1.1 to 3.0) in increasing order, stops at the first one that costs more than `max_drop` and keeps the factor before it, 1 when there is none. Both leave the weights alone and store their choice as a buffer through `ModelDefense.extra`. A Game test runs each twice and gets the same metrics from the cached model and the stored choice. The other group C methods stay for v2.x releases. Real-data check (2026-10-28, seed 0, against `no_attack`, TaCT, Adap-Blend and Adap-Patch 1.1.0, all 16 cells ok): `fewer_steps` leaves these backdoors in place (their triggers are in every frame), `threshold_recalibration` lowers the lite TaCT ASR from 99.8 to 65.2 and raises the Gesture Adap-Patch ASR from 75 to 90. Both keep the CA within about 3 points, except `fewer_steps` against Adap-Patch on Gesture (5.9), since k is chosen on a clean pool of about 54 Gesture samples. The defense validity rule flags such a cell.
-10. Freeze and release.
-    - `benchmarks/v1.0.yaml`: the v0.9 scenarios and tracks, the battery of v0.9, group B and the group C methods that are ready, and the adaptive attacks.
-    - Lite results are produced on the maintainers' cluster with the full track (user decision of 2026-10-29), and verify-lite checks them on GitHub runners within `lite_pp` 10.0 (D10).
-    - Full results are produced on the maintainers' cluster and spot-checked by the independent group (task 4, moved to v3).
-    - Tag v2.0.0 (sbb 2.0.0, benchmark 1.0.0). The maintainer enables the Zenodo integration before the tag **[FILL]**, and the release mints the DOI.
-    - Results and verification records are mirrored to the Hub dataset `sbb-zoo/sbb-results` from a job on `main`. The models stay in `sbb-zoo/checkpoints`.
-    - Prepared 2026-10-28, not launched (maintainer decision of the same day: prepare, the maintainer launches). `benchmarks/v1.0.yaml` holds the 0.9 scenarios and tracks and the full matrix of 14 attacks and 15 defenses: 1845 cells, lite 585 (9 N/A) and full 1260 (36 N/A). Group C contributes only the SNN-native baselines. The 0.9.0 results cost 206 GPU hours on the maintainers' cluster (CIFAR10-DVS 141, DVS128 Gesture 55, lite 9), and every one of them, lite included, ran there. Scaled from those durations, a clean run of 1.0 costs about 374 GPU hours (lite 21, full 353). Carrying over the 0.9 cells whose attack and defense versions did not change saves about 90 of them (284 GPU hours), because every 0.9 attack still trains its victim again for the new defenses, the expensive activation clustering and spectral signatures cells changed version, and the 0.9 cells lack the activity metrics. It would also mix two releases in a frozen benchmark, which `verifying.md` asks verifiers to rerun with one release. **[DECIDE]** for the maintainer: full rerun (default) or carry-over. **[DECIDE]** default: lite results are produced on the maintainers' cluster, as for 0.9, and verify-lite checks them on GitHub runners. A lite-production workflow on hosted runners is not built, since it could only be tested on `main`. Release order once the maintainer launches: bump the package to 2.0.0 first (the cache keys and the provenance carry it), run lite and full with a private site profile, commit the results, `sbb bundle` per submitter, `sbb validate`, merge into `main`, verify-lite, `sbb zoo push 1.0.0` (the README tells users to pull it), tag v2.0.0 (Zenodo mints the DOI from `CITATION.cff`), the `mirror` workflow copies results and records to `sbb-zoo/sbb-results` once the dataset repository and the `HF_TOKEN` secret exist, then send the verifier the tag and the manifest.
-    - Maintainer decisions of 2026-10-29: reuse as much as possible, lite on the cluster is fine, the release (merge, tag, DOI, Hub) waits until the maintainer has checked the rest. So the artifact keys hash `ARTIFACT_EPOCH` instead of the package version (7.6), and `sbb carry-over benchmarks/v1.0.yaml --source 0.9.0 --verifications verifications` copied 621 results of 0.9.0 whose cells did not change, and their 189 verify-lite records, into 1.0.0. Activation clustering and spectral signatures changed version, so their cells run again. The carried cells keep their 0.9 provenance (sbb 0.1.0 and its commit) and lack the activity metrics. 1194 cells remain (lite 390, full 804), about 260 to 280 GPU hours. The package is 2.0.0 for the run. On the cluster the run goes in jobs of one track, scenario, seed and attack, at most 8 queued at once, `sneaky_dynamic` with the cache of its 0.9 reruns.
-11. HFJobsExecutor: skipped in v2 **[DECIDE]**. The maintainers' cluster and hosted runners cover every run, and HF Jobs is paid. It comes back if an independent verifier has no GPUs.
-
-Definition of done:
-
-- A seeded mismatch in the tests yields `disputed`, and every status on the site comes from the VerificationPolicy.
-- Every replication record is confirmed, and every attack of `benchmarks/v1.0.yaml` is `replicated`, `explained` or an sbb variant with its card.
-- Every cell of `benchmarks/v1.0.yaml` has a result, and every lite cell a verify-lite record.
-- Release tagged with a DOI, results mirrored on the Hub.
-
-### 13.5 Later versions: v3 to v5
-
-Order (2026-10-23): clean-label attacks first, because they need no core change and test the battery under a new threat. Then new architectures and datasets, which need the defense utilities generalized. The extensions come last, since most need core or Trainer changes.
-
-#### v3: clean-label attacks
-
-Released as sbb 3.0.0 with benchmark 1.1.0 (`docs/releases/3.0.0.md`), the last release the maintainers plan (maintainer decision of 2026-12-16).
-
-Goal: measure whether the defenses of v1 and v2, built and tuned against dirty-label poisoning, still hold when every poisoned label is correct.
-
-Tasks, in order:
-
-1. Independent verification of benchmark 1.0 (moved from v2 task 4, user decision of 2026-11-26). The colleague at another institution spot-checks the 10 manifests of `results/manifests/` with the release of the results (tag v2.0.0), as `docs/verifying.md` describes, and opens a pull request with the records under `verifications/`. It needs no code, so it runs next to the other tasks. The release notes of the version that publishes the records name the group **[FILL]**.
-2. Group D ports (section 12): the maintainers' temporal clean-label poisoning (moved here from group B, once published), and event variants of SIG and Narcissus. They use `TargetClassSelector` and `CleanLabel` from v1, so the core does not change. v3 build (2026-11-26): `sig` 1.0.0 and `narcissus` 1.0.0, sbb variants with their cards. The temporal clean-label poisoning is left out of sbb 3.0.0 (maintainer decision of 2026-12-15). Narcissus needs a surrogate model to optimize its trigger, and a data-poisoning attacker gets neither a Trainer nor a model (6.5). The first build gave it a copy of the scenario's clean model (maintainer decision of 2026-11-26). A control run on N-MNIST with no poisoned sample showed why that fails: Narcissus reached 91.6, 91.6 and 100 % ASR on the three seeds, SIG 0 %. The clean model shares the victim's split, recipe, seed and initial weights, so the noise worked as a white-box adversarial perturbation, not as a backdoor. Accepted for 6.5 instead (maintainer decision of 2026-11-27), closer to the paper, whose surrogate is not the victim: a `data_poisoning` attack whose card declares `architecture: known` gets the `trainer`, and `clean_model` stays with supply-chain attacks. `narcissus` 1.1.0 trains its own surrogate from its own initialization on the clean split. `poison` runs in every cell, since the PoisonSet is not cached, so every Narcissus cell trains the surrogate again, about 2 to 3 minutes on a GPU for N-MNIST. Caching the PoisonSet with the fitted trigger state removes that cost. Its control fell to 0.0, 40.5 and 0.0 % ASR, so `narcissus` 1.2.0 (maintainer decision of 2026-11-27) applied the noise to test inputs at the strength of the poisoned samples instead of the official 3 times. That made things worse: the control still reached 1.0, 23.3 and 3.7 %, the undefended victims only 55.5, 76.3 and 43.2 % (100 % at 3 times), and STRIP stopped detecting it (AUROC 0.42 to 0.62, 0.997 to 1.000 at 3 times). `narcissus` 1.3.0 returns to the official 3 times (maintainer decision of 2026-11-27), and its card states the control. Narcissus first stayed out of every benchmark (maintainer decision of 2026-11-27): on SNNs the port needs a surrogate trained like the victim and the 3 times magnification, and with no poisoned sample its noise alone already reaches up to 40.5 % ASR, so it is not the published clean-label attack. It joins the clean-label track of benchmark 1.1 after all (maintainer decision of 2026-12-15), with a control run with no poisoned sample on each dataset, reported in its card and the paper but not a benchmark cell, so the reader sees how much of its ASR the noise reaches alone. `narcissus` 1.4.0 seeds its surrogate from a child stream of the cell's RNG, so the control fits the same noise as the poisoned cells (up to 1.3.0 the seed changed with the number of poisoned samples). Its N-MNIST development runs (3 seeds, 1.1.0, which behaves like 1.3.0) are its report: 100 % ASR undefended, at least 96 % against 11 of the 14 defenses, 0 to 9 % under STRIP and STRIP per time step, which detect it on every seed (AUROC 0.997 to 1.000), and 0.0, 33.4 and 92.5 % under NDSBM, which also drops the clean accuracy to 19 to 29 %.
-3. Clean-label budget. The Budget stays a fraction of the train set (3.2). Default **[DECIDE]**: half of the target class outside the defender pool. v3 build (2026-11-27): `clean_label_poison_rate` in `sbb.data.splits` gives that rate from the labels, the split and the pool fraction. The pool is class-stratified, so the count does not depend on the seed. The development runs used 0.045 on N-MNIST, 2700 samples instead of 2813.
-4. A clean-label scenario in the next benchmark version, run against the whole defense battery. The site filters by label policy. v3 build (2026-11-27): a third track, `clean_label` (maintainer decision of 2026-11-27, chosen over an exclude list and over a label policy on the scenario). The Planner keeps there only the attacks whose card declares `labels: clean`, `no_attack` included, and the lite and full tracks exclude the clean-label attacks. Verification treats it as a full track. The site's Labels menu (dirty, clean) picks among the scenarios of a dataset and model, from the `labels` field the builder derives from the track. `benchmarks/v1.1.yaml` (benchmark 1.1.0) is benchmark 1.0 plus the `clean_label` track on N-MNIST, DVS128 Gesture and CIFAR10-DVS (maintainer decision of 2026-11-27), with `sig` and the budgets of 3.2. Its lite and full cells are those of 1.0, for `sbb carry-over`. The 270 clean-label cells have no N/A cell and cost about 41 GPU hours, scaled from the 1.0 durations and the N-MNIST development runs: N-MNIST 2.5, DVS128 Gesture 13, CIFAR10-DVS 25. They ran at 3 pp (37.1 GPU hours) and CIFAR10-DVS seed 0 failed the attack check (4.3 pp). Benchmark 1.1 became benchmark 1.0.2 plus the `clean_label` track with `sig` and `narcissus` (maintainer decision of 2026-12-15), at 10 pp like every scenario since 1.0.1. Of its 2295 cells, `sbb carry-over` takes 1890 from 1.0.2 and 255 from the 3 pp run, and 150 run: the 135 Narcissus cells and the 15 SIG cells of CIFAR10-DVS seed 0. The estimate was 60 to 90 GPU hours with a surrogate trained in every Narcissus cell. Since the Game fits the noise once per seed and stores it (6.5), they took 28 GPU hours.
-
-Definition of done:
-
-- At least one full-track submission of benchmark 1.0 reproduced by an independent group: every spot check of its manifest has an independent match.
-- Every group D attack has status `replicated` or `explained`, or is an sbb variant with its card.
-- `sbb plan` lists the clean-label cells with N/A reasons.
-
-#### v4: architectures and datasets
-
-Not planned: development ends with sbb 3.0.0 (maintainer decision of 2026-12-16). The tasks stay as a record for anyone who continues the benchmark.
-
-Goal: test whether the results hold across network families, neuron models and sensors. The full track keeps its networks (D6), so its results stay comparable with the literature. New networks run in a separate architecture track.
-
-Tasks, in order:
-
-1. Defense utilities for every layer kind. `sbb.defenses.utils` ranks, probes and prunes units of conv channels, attention heads, MLP hidden units and recurrent units. Fine-pruning, CLP, ANP, NAD and TMPBD then run on every registered architecture, and a contract test checks every pair.
-2. Architectures (13.6), each rebuilt from its official code and checked against it like `voting_cnn`: `sew_resnet18`, `spikformer`, `spike_driven_v2` and `qkformer`. They run on SpikingJelly's torch backend, since cupy is not deterministic (v0, task 14). The official DVS settings of each network are compared with D7 **[FILL]**.
-3. Neuron models as a second axis on the papers' networks: LIF, PLIF, IF and ALIF through `NeuronSpec`. Membrane-based defenses such as TMPBD and NDSBM depend on the neuron model.
-4. Datasets (13.6): N-Caltech101, N-CARS, ASL-DVS, SHD and SSC, with SpikingJelly's conventions where it has an adapter. SHD and SSC are audio events, encoded as `[T, 1, 1, 700]` so the tensor layout stays `[B, T, P, H, W]`. They need a recurrent network (`srnn_alif`) and triggers on frequency channels.
-5. An architecture track in the benchmark spec: the battery of the latest benchmark version for each architecture on DVS128 Gesture and CIFAR10-DVS, 3 seeds (D11). The site filters by architecture.
-
-Definition of done:
-
-- Every defense runs on every registered architecture (contract test).
-- Every new architecture matches its official code in a unit test, as `voting_cnn` does.
-- `sbb plan` lists the architecture-track cells with N/A reasons.
-
-#### v5: extensions
-
-Not planned, as v4.
-
-- Federated scenario kind with server-side defenses.
-- ANN-to-SNN conversion track.
-- Static-image datasets with rate and direct encoders (new Representation classes).
-- Raw-event input defenses (`input_repr: raw_events`). First ones: the background-activity and refractory filters that event cameras already use, and random event dropping, which can also give certified bounds.
-- Group E (section 12), methods that need core or Trainer changes: neuron-parameter tampering (thresholds, leak and reset stored with the model), bit-flip and handcrafted weight backdoors, poisoning of learning rules other than surrogate gradients (a new Trainer rule), and MNTD, whose meta-classifier trains on many shadow models.
-- Energy backdoors: the trigger raises the spike count or the latency instead of changing the label. The card gains an attack goal, and a metric compares the activity metrics (v2) of clean and triggered inputs.
-- Large event datasets, full track only: HARDVS, DailyDVS-200 and N-ImageNet.
-- Third-party plugins through Python entry points.
-- Private recorded DVS test split and a physical-trigger track.
-- Automated verifier assignment.
-- Governance: maintainer team, release cadence.
-
-### 13.6 Datasets and architectures
+## 13. Datasets and architectures
 
 | Dataset | Adapter | Sensor (W, H, P) | Classes | Split | Notes |
 |---|---|---|---|---|---|
@@ -1796,12 +1586,8 @@ Not planned, as v4.
 | N-MNIST | `NMNIST` | (34, 34, 2) | 10 | official train and test | lite track |
 | DVS128 Gesture | `DVSGesture` | (128, 128, 2) | 11 | official train and test (by subject) | downloaded from IBM Box or a Dropbox mirror, manual fallback |
 | CIFAR10-DVS | `CIFAR10DVS` | (128, 128, 2) | 10 | SpikingJelly's ordered 9:1 | no official split |
-| N-Caltech101 (v4) | `NCaltech101` | (240, 180, 2) | 101 | seeded stratified 8:2 split file **[DECIDE]** | Orchard et al. 2015, recorded with saccades like N-MNIST, no official split |
-| N-CARS (v4) | `NCARS` | (120, 100, 2) | 2 | official train and test | Sironi et al., CVPR 2018, real driving recordings |
-| ASL-DVS (v4) | `ASLDVS` | (240, 180, 2) | 24 | **[FILL]** | Bi et al., ICCV 2019 |
-| SHD, SSC (v4) | `SHD`, `SSC` | (700, 1, 1) | 20, 35 | official train and test | Cramer et al., TNNLS 2020, audio events on 700 channels |
 
-Adapters read raw events and reproduce SpikingJelly's dataset conventions exactly, because every ported paper loads its data through SpikingJelly: the index order, the labels and, for CIFAR10-DVS, its coordinate convention. If a dataset needs a manual download, `prepare()` stops with clear instructions. Dataset licenses decide whether a mirror on the Hub is allowed **[FILL]**. DVS128 Gesture and CIFAR10-DVS are CC BY 4.0.
+Adapters read raw events and reproduce SpikingJelly's dataset conventions exactly, because every ported paper loads its data through SpikingJelly: the index order, the labels and, for CIFAR10-DVS, its coordinate convention. If a dataset needs a manual download, `prepare()` stops with clear instructions. DVS128 Gesture and CIFAR10-DVS are CC BY 4.0. The datasets are not mirrored on the Hub.
 
 Adapters decode the raw files themselves, not through SpikingJelly's classes, and unit tests check them against SpikingJelly, because SpikingJelly 0.0.0.0.14 cannot read CIFAR10-DVS with NumPy 2.3 or later (it calls `np.fromstring`), its converters drop failed recordings silently, and its frame loader opens files with `allow_pickle=True`. Two consequences of following SpikingJelly: DVS128 Gesture labels follow its folder order: CSV classes 1 and 2 are labels 0 and 1, CSV class 11 (other gestures) is label 2, and CSV classes 3 to 10 are labels 3 to 10 (the adapter docstring has the table), and CIFAR10-DVS coordinates are jAER's transposed and flipped. Shared download, checksum and unpacking code lives in `sbb.data.datasets.common`.
 
@@ -1811,15 +1597,10 @@ Adapters decode the raw files themselves, not through SpikingJelly's classes, an
 | `dvsgesture_net` | full track, DVS128 Gesture | SpikingJelly's `parametric_lif_net.DVSGestureNet`: five conv blocks of 128 channels and a voting readout |
 | `nmnist_net` | replications on N-MNIST | SpikingJelly's NMNISTNet: two conv blocks, a 2048-unit layer, IF neurons |
 | `cifar10dvs_net` | full track, CIFAR10-DVS | SpikingJelly's `parametric_lif_net.CIFAR10DVSNet`: four conv blocks of 128 channels and a voting readout |
-| `sew_resnet18` (v4) | architecture track | SEW-ResNet, Fang et al., NeurIPS 2021, SpikingJelly's `sew_resnet` |
-| `spikformer` (v4) | architecture track | Spikformer, Zhou et al., ICLR 2023 |
-| `spike_driven_v2` (v4) | architecture track | Spike-driven Transformer V2 (Meta-SpikeFormer), Yao et al., ICLR 2024 |
-| `qkformer` (v4) | architecture track | QKFormer, Zhou et al., NeurIPS 2024 |
-| `srnn_alif` (v4) | SHD and SSC | recurrent SNN with adaptive LIF neurons, Yin et al., Nature Machine Intelligence 2021 |
 
 Full-track defaults: T = 16 at 128x128, no downsampling, for both datasets. This is the setting of the ported papers (Sneaky Spikes, Flashy Backdoor, TMPBD), which train these two networks with LIF neurons, the ATan surrogate and `detach_reset=True`, and an MSE loss between the firing rate and the one-hot label.
 
-The benchmark runs every attack and defense on a small fixed set of standard networks, `tiny_lif_cnn` for the lite track and the papers' two networks for the full track, so results compare with the literature (user decision of 2026-10-16). Replication records use the papers' networks exactly. `sbb.models.architectures.voting_cnn` rebuilds SpikingJelly's layout layer for layer, and only the first conv's input channels, the flatten layer and the output layer follow the input and the number of classes. A unit test checks it against SpikingJelly's classes at the papers' shapes: the output of every layer in eval mode, and the outputs, every gradient and the batch-norm buffers after one MSE training step. `spiking_vgg11` is added only if a replication target needs it, and `sew_resnet18` waits for the architecture track of v4. `nmnist_net` replicates the papers' N-MNIST results (user request of 2026-10-21). The same unit test checks it against SpikingJelly at 2x34x34. On it, the dynamic attack's generator follows the official AutoencoderMNIST.
+The benchmark runs every attack and defense on a small fixed set of standard networks, `tiny_lif_cnn` for the lite track and the papers' two networks for the full track, so results compare with the literature (user decision of 2026-10-16). Replication records use the papers' networks exactly. `sbb.models.architectures.voting_cnn` rebuilds SpikingJelly's layout layer for layer, and only the first conv's input channels, the flatten layer and the output layer follow the input and the number of classes. A unit test checks it against SpikingJelly's classes at the papers' shapes: the output of every layer in eval mode, and the outputs, every gradient and the batch-norm buffers after one MSE training step. `nmnist_net` replicates the papers' N-MNIST results (user request of 2026-10-21). The same unit test checks it against SpikingJelly at 2x34x34. On it, the dynamic attack's generator follows the official AutoencoderMNIST.
 
 ## 14. Tooling, CLI and CI/CD
 
@@ -1827,9 +1608,9 @@ The benchmark runs every attack and defense on a small fixed set of standard net
 
 | Concern | Choice |
 |---|---|
-| Python | 3.11 **[DECIDE]** |
+| Python | 3.11 |
 | Environment and lockfile | uv |
-| SNN framework | SpikingJelly on PyTorch **[DECIDE]**, versions pinned in v0 |
+| SNN framework | SpikingJelly on PyTorch, versions pinned in `uv.lock` |
 | Specs, cards, records | pydantic v2 |
 | CLI | typer, rich for output |
 | Lint and format | ruff, line length 100 |
@@ -1884,10 +1665,10 @@ Limits to design for: a job on a GitHub-hosted runner runs at most 6 hours, the 
 2. Pull request workflows get no secrets. `HF_TOKEN` and write permissions exist only in workflows that run on `main`.
 3. Post-merge workflows run reviewed code from `main`, so a pull request cannot change the harness that verifies it.
 4. Artifacts: safetensors for weights, npz with `allow_pickle=False` for arrays, JSON for metadata. `load_checkpoint` rebuilds the model from the ArchSpec and never unpickles. Never call `torch.load` on downloaded files.
-5. Proxies stop accidental threat-model violations, not deliberate cheating. Code review is the control for cheating, for example an input detector that flags anything not identical to the public test set. A private recorded test split (v5) closes that case fully.
+5. Proxies stop accidental threat-model violations, not deliberate cheating. Code review is the control for cheating, for example an input detector that flags anything not identical to the public test set. A private recorded test split would close that case fully.
 6. Pending attacks of the delayed battery never leave the maintainers.
 
-## 16. Open decisions
+## 16. Decisions
 
 | ID | Decision | Default |
 |---|---|---|
@@ -1899,14 +1680,12 @@ Limits to design for: a job on a GitHub-hosted runner runs at most 6 hours, the 
 | D6 | Full-track architectures | `dvsgesture_net`, `cifar10dvs_net`, the papers' networks (decided 2026-10-16) |
 | D7 | Full-track T and downsampling | T = 16 at 128x128, no downsampling, the papers' setting (decided 2026-10-16) |
 | D8 | Poison rates | 10% lite, 5% full |
-| D9 | Validity delta | 3 percentage points |
+| D9 | Validity delta | 3 percentage points up to benchmark 1.0.0, 10 since 1.0.1 |
 | D10 | Tolerances | lite 10.0 pp in benchmark 1.0 (decided 2026-11-25, 3.0 in 0.9), full max(2.0 pp, 2 x seed std) |
 | D11 | Seeds | 1 in v0, 3 from v1 |
 | D12 | Spot checks | k = 3 cells per submission |
 | D13 | Leaderboard host | GitHub Pages, no Hub Space mirror (v2 default) |
-| D14 | Maintainers in CODEOWNERS | [FILL] |
-
-Other [FILL] items to collect before the matching task starts: official code URLs and licenses, replication targets (table and row) for every port, trigger hyperparameters from the papers, dataset licenses for Hub mirrors.
+| D14 | Maintainers in CODEOWNERS | `@GorkaAbad` |
 
 ## 17. Related work
 
