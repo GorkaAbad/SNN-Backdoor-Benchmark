@@ -11,7 +11,7 @@
 [![Leaderboard](https://img.shields.io/badge/leaderboard-online-3559c7)](https://gorkaabad.github.io/SNN-Backdoor-Benchmark/)
 [![Models](https://img.shields.io/badge/%F0%9F%A4%97%20models-sbb--zoo-f5b800)](https://huggingface.co/sbb-zoo/checkpoints)
 ![Python 3.11](https://img.shields.io/badge/python-3.11-3776ab)
-![Status](https://img.shields.io/badge/status-public%20alpha-e0a64a)
+![Status](https://img.shields.io/badge/status-stable-1f7a4d)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1f7a4d)](LICENSE)
 
 [**Leaderboard**](https://gorkaabad.github.io/SNN-Backdoor-Benchmark/) ·
