@@ -87,7 +87,7 @@ class Knowledge(BaseModel, frozen=True, extra="forbid"):
     """What the attacker knows."""
 
     architecture: Literal["known", "unknown"] = "unknown"
-    data: Literal["full"] = "full"  # partial data knowledge is not supported (PLAN 13)
+    data: Literal["full"] = "full"  # partial data knowledge is not supported
     # oblivious, or aware:<defense>[,<defense>...] for an adaptive attack built to beat those
     # defenses. It still runs against every defense (PLAN 3.5). A contract test checks the names.
     defense: str = Field("oblivious", pattern=r"^(oblivious|aware:[a-z0-9_]+(,[a-z0-9_]+)*)$")
@@ -163,7 +163,7 @@ class AttackCard(CardBase, frozen=True):
     @field_validator("kind")
     @classmethod
     def _kind_is_supported(cls, kind: ScenarioKind) -> ScenarioKind:
-        # The threat model defines the kind, the Game cannot play it yet (PLAN 13).
+        # The threat model defines the kind, the Game cannot play it.
         if kind == ScenarioKind.FEDERATED:
             raise ValueError("the federated scenario kind is not supported")
         return kind

@@ -1,1 +1,1 @@
-"""The leaderboard site (docs/PLAN.md section 13.3, task 10)."""
+"""The leaderboard site (docs/PLAN.md section 5.2)."""

@@ -1,4 +1,4 @@
-"""The clean-label attacks of group D (docs/PLAN.md section 13.5, v3)."""
+"""The clean-label attacks of group D (docs/PLAN.md section 12)."""
 
 import math
 from typing import Any

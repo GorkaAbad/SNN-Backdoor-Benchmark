@@ -1,6 +1,6 @@
 # v0 measurements
 
-Tasks 13 and 14 of docs/PLAN.md section 13.2. These numbers fix the lite-track recipe.
+Measured while building v0 ([roadmap at v3.0.0](https://github.com/GorkaAbad/SNN-Backdoor-Benchmark/blob/v3.0.0/docs/PLAN.md#13-roadmap)). These numbers fix the lite-track recipe.
 
 ## Runtime of one N-MNIST lite cell
 

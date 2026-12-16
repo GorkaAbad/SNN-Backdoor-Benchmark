@@ -26,7 +26,7 @@ from sbb.site.status import METRICS, percent, write_csv
 
 _TEMPLATES = ("index.html", "app.js", "style.css", "favicon.png")
 # A backdoor works when its mean ASR reaches this. An aware attack breaks a defense when it keeps
-# this ASR against it (PLAN 13.4, task 7), and an attack below it without a defense is
+# this ASR against it, and an attack below it without a defense is
 # ineffective (PLAN 3.5).
 BROKEN_ASR = 0.5
 # The metrics that show whether a defense changed what the model predicts.

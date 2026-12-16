@@ -92,8 +92,8 @@ def reference_features(view: DefenderView) -> np.ndarray:
     # Built even when the Game's model is reused, so the global RNG advances by the same
     # initialization draws as before the reuse. Training would advance it further (data order,
     # dropout), so on the GPU the cleansed retraining differs from the one before the reuse,
-    # which is why activation clustering and spectral signatures bumped their versions (PLAN 13.4
-    # task 1). Removing this build would change their numbers again.
+    # which is why activation clustering and spectral signatures bumped their versions
+    # (docs/releases/2.0.0.md). Removing this build would change their numbers again.
     model = build_model(view.arch, view.scenario.input_shape, view.scenario.num_classes)
     if (trained := view.train_set.trained_model()) is not None:
         model = trained

@@ -3,7 +3,7 @@
 name: my-cluster
 runtime: apptainer
 scheduler: slurm
-image: docker://ghcr.io/ORG/sbb@sha256:DIGEST   # TODO([FILL]) the image of task 9
+image: docker://ghcr.io/gorkaabad/sbb@sha256:6e12ace6b8af003a39bdfe30bcc299c3612970626033723cbbcb32a7e0e3cf35  # sbb 3.0.0
 device: cuda
 cache_dir: /scratch/USER/sbb-cache
 max_parallel: 16
