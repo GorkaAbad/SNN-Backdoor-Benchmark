@@ -1,0 +1,94 @@
+{
+  "key": "844c9015e41f99d3e6fe15635f81a8a7c71fa52549ff0be1e35f1a29972b2443",
+  "cell": {
+    "benchmark_version": "1.1.0",
+    "track": "clean_label",
+    "scenario": {
+      "name": "cifar10dvs_full_cl",
+      "data": {
+        "name": "cifar10dvs",
+        "split": "cifar10dvs_9to1_v1",
+        "revision": null
+      },
+      "repr": {
+        "kind": "frames",
+        "T": 16,
+        "split_by": "number",
+        "downsample": 1
+      },
+      "arch": {
+        "name": "cifar10dvs_net",
+        "T": 16,
+        "neuron": {
+          "model": "lif",
+          "tau": 2.0,
+          "v_threshold": 1.0,
+          "v_reset": 0.0,
+          "surrogate": "atan",
+          "detach_reset": true
+        },
+        "backend": "torch",
+        "kwargs": {}
+      },
+      "train": {
+        "epochs": 28,
+        "batch_size": 16,
+        "loss": "mse",
+        "optimizer": "adam",
+        "lr": 0.001,
+        "weight_decay": 0.0,
+        "schedule": "cosine",
+        "augment": "none",
+        "amp": false
+      },
+      "budget": {
+        "poison_rate": 0.047445,
+        "target": 0,
+        "defender_clean_fraction": 0.05,
+        "delta_pp": 10.0
+      }
+    },
+    "attack": "sig",
+    "attack_version": "1.0.0",
+    "defense": "fine_tuning",
+    "defense_version": "1.0.0",
+    "seed": 0,
+    "attack_hparams": {}
+  },
+  "outcome": "ok",
+  "reason": null,
+  "metrics": {
+    "asr": 1.0,
+    "asr_all": 1.0,
+    "ca": 0.653,
+    "ra": 0.0,
+    "spike_rate": 0.012681918888097601,
+    "spike_rate_triggered": 0.010532723450873185,
+    "synops": 568465823.48
+  },
+  "artifacts": {
+    "clean_model": "a4d89c1246dc4b15b22391828ff0926bb7e448b94f339f5a2227bee6af9a7345",
+    "poison_set": "87e116b9e355b361777f5bb69d0c13852cee5229cf442ce3f7f2d87d1335c3c5",
+    "model": "35d5faf7abd7e22250bb0eb47aea6f2cca6fbb326760373e676aa2ce22605898",
+    "defended_model": "e575238d67f58ea60313f54dc8a93a3c4590b502bf8213c6d627873d8bdf5084"
+  },
+  "provenance": {
+    "sbb_version": "3.0.0",
+    "git_commit": "c3f66e71a8c0ab717ba6a32d0b5f38af2e146d47",
+    "image_digest": null,
+    "lockfile_sha256": "ad882711023db8ab69e5b6a7dfb1dfa8bd8281133e9384b25f523b93b1a0a6b5",
+    "python": "3.11.11",
+    "torch": "2.14.1+cu130",
+    "spikingjelly": "0.0.0.0.14",
+    "cuda": "13.0",
+    "device": "NVIDIA GH200 120GB",
+    "site": "gh200-cluster",
+    "executor": "in-process",
+    "deterministic": true,
+    "submitter": "GorkaAbad",
+    "submitter_org": "SNN-Backdoor-Benchmark",
+    "started_at": "2026-12-15T15:39:56.840107Z",
+    "duration_s": 28.532172343984712,
+    "carried_from": null
+  }
+}
