@@ -145,10 +145,10 @@ Run the smoke benchmark, a few cells on synthetic data that finish in seconds:
 uv run sbb run benchmarks/smoke.yaml --site sites/examples/local-cpu.yaml
 ```
 
-List the cells of benchmark 1.0, with the reason for each cell that is not applicable:
+List the cells of benchmark 1.1, with the reason for each cell that is not applicable:
 
 ```bash
-uv run sbb plan benchmarks/v1.0.yaml
+uv run sbb plan benchmarks/v1.1.yaml
 ```
 
 Add `--csv status.csv` to write every cell with its state (done, missing, not applicable or
@@ -158,7 +158,7 @@ Run the lite track on N-MNIST (downloaded on first use) into `runs/`, then build
 of your results:
 
 ```bash
-uv run sbb run benchmarks/v1.0.yaml --track lite --site sites/examples/local-cpu.yaml --out runs
+uv run sbb run benchmarks/v1.1.yaml --track lite --site sites/examples/local-cpu.yaml --out runs
 uv run sbb site build --results runs --out _site
 python -m http.server -d _site 8000
 ```
@@ -166,7 +166,7 @@ python -m http.server -d _site 8000
 Each cell is written to `runs/<version>/<key>.json`, and cells that already have a result are
 skipped, so a run resumes where it stopped. The published results are in `results/`, and
 `uv run sbb site build` without `--results` builds the leaderboard from them. The trained models of the published results are on the Hugging Face Hub
-([sbb-zoo/checkpoints](https://huggingface.co/sbb-zoo/checkpoints)): `uv run sbb zoo pull 1.0.1`
+([sbb-zoo/checkpoints](https://huggingface.co/sbb-zoo/checkpoints)): `uv run sbb zoo pull 1.1.0`
 copies them into your cache, so defenses rerun on exactly those models. The zoo holds every
 model of benchmarks 1.0.0 (1667), 1.0.1 (1754), 1.0.2 (1787) and 1.1.0 (2174). The full track needs a GPU. [docs/sites.md](docs/sites.md) covers workstations, Slurm
 clusters and the container image.
@@ -185,11 +185,13 @@ a security game ([threat model](docs/threat-model.md)):
    detectors, rejection rates and AUROC, with the spike rates and synaptic operations of the
    evaluated model.
 
-The benchmark has two tracks. The **lite** track runs on N-MNIST with a network small enough
+The benchmark has three tracks. The **lite** track runs on N-MNIST with a network small enough
 for a CPU, and GitHub Actions reruns every lite result on a CPU after merge to verify it. The
 lite results of benchmark 1.0 ran on a GPU. The **full** track runs the papers' networks on
 DVS128 Gesture and CIFAR10-DVS on GPUs, and its results are self-reported until a group from
-another organization reproduces them ([docs/verifying.md](docs/verifying.md)). Models and frames are cached by content, so cells that
+another organization reproduces them ([docs/verifying.md](docs/verifying.md)). The **clean-label**
+track runs the clean-label attacks, SIG and Narcissus, against every defense on all three
+datasets, on GPUs, and is verified like the full track. Models and frames are cached by content, so cells that
 share a model train it once.
 
 ## Contributing
@@ -199,7 +201,7 @@ to the core, and the contract tests cover it automatically.
 
 ```bash
 uv run sbb test --plugin <name>                                   # contract tests on synthetic data
-uv run sbb run benchmarks/v1.0.yaml --attack <name> --site <profile>
+uv run sbb run benchmarks/v1.1.yaml --attack <name> --site <profile>
 uv run sbb bundle --plugin <name>                                 # manifest of your results
 ```
 

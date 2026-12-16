@@ -13,7 +13,7 @@ authors:
 repository-code: "https://github.com/GorkaAbad/SNN-Backdoor-Benchmark"
 url: "https://gorkaabad.github.io/SNN-Backdoor-Benchmark/"
 license: MIT
-version: 2.0.0
+version: 3.0.0
 keywords:
   - spiking neural networks
   - neuromorphic data
